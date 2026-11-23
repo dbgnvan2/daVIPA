@@ -1213,14 +1213,14 @@ def test_the_fixture_request_is_read_the_same_way_by_both_guards():
 
 
 def test_the_documented_mapped_window_count_is_the_real_one():
-    """CLAUDE.md and conftest state how many tests put a window on screen.
+    """AGENTS.md and conftest state how many tests put a window on screen.
 
     Purpose: a number in prose that nothing checks drifts, and this one did
              twice -- conftest said "three" and CLAUDE.md "Ten" while nineteen
              tests took the fixture. The count is what tells a reader how much
              the documented local workflow skips, so a stale one understates
              what a green local run did not cover.
-    Spec:    CLAUDE.md -- the GETMOREDONE_NO_MAPPED_WINDOWS workflow
+    Spec:    AGENTS.md -- the GETMOREDONE_NO_MAPPED_WINDOWS workflow
     Tests:   this test
 
     An exact count, not a floor: a floor hides the narrowing it exists to
@@ -1230,7 +1230,7 @@ def test_the_documented_mapped_window_count_is_the_real_one():
     actual = _mapped_window_test_count()
     pattern = re.compile(r"\b(\d+) tests (?:build a real|it disables)")
 
-    for relative in ("CLAUDE.md", "conftest.py"):
+    for relative in ("AGENTS.md", "conftest.py"):
         text = (REPO_ROOT / relative).read_text(encoding="utf-8")
         stated = pattern.findall(text)
         assert len(stated) == 1, (
