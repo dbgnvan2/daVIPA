@@ -267,14 +267,13 @@ the same shape they had been chasing:
   `self.destroy()` across three gate rounds reported three call sites and
   missed it. An open pop-out went with Tk's cascade, close handler unrun, and
   the size the user had just dragged it to was never written back (TPO-M6).
-  Fixed with `cancel_dialog`, which closes the pop-outs and then destroys;
-  deliberately not routed through `on_dialog_close`, because that would also
-  fire `on_close_callback`, which Cancel has never done. Guarded two ways:
-  `TTP::test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs`
-  now drives all four paths, and
-  `TTP::test_tpom5_the_cancel_button_is_wired_to_the_path_that_closes_pop_outs`
-  asserts the stored command, because a behavioural test cannot tell the two
-  callables apart — both end in the same `destroy`.
+  Fixed at the time with a `cancel_dialog` method that closed the pop-outs and
+  then destroyed — deliberately not routed through `on_dialog_close`, because
+  that would also fire `on_close_callback`, which Cancel has never done. That
+  method is **gone**, replaced by the choke point described at the end of this
+  section; Cancel is back to `command=self.destroy` and is covered by
+  `TTP::test_tpom5_the_cancel_button_closes_the_pop_outs_with_the_editor`,
+  which reads the callable off the button and invokes it.
 - **The Obsidian note seed is a fourth read site.**
   `_build_note_seed_content` promises in its own docstring to read "whatever
   the user currently has on screen" and read the inline box without syncing.
@@ -304,10 +303,41 @@ drives both.
 The lesson is the search, not the reviewer: `self.destroy()` missed Cancel,
 `command=self.` missed `parent_dialog.destroy()`. What would have found all six
 in one pass is asking who can hold a reference to an editor, not what the
-editor calls on itself. That is `BACKLOG.md` TXP-A6. All three fixes are
-mutation-checked red.
+editor calls on itself. That became `BACKLOG.md` TXP-A6, built as
+`tests/test_editor_teardown_routes.py`. All three fixes are mutation-checked
+red.
 
-All four gate rounds are recorded in
+### The six call sites became one override
+
+TXP-A6's guard found all six routes — and mutating it showed it could not see
+the `SetParentDialog` fix it had been written to protect, because that fix
+works through a local alias (`editor = self.parent_dialog`). Three versions of
+the search, each sound against the routes its author had in mind and blind to
+the next.
+
+So the rule moved into the code. `ItemEditorDialog.destroy` now closes the
+pop-outs and then delegates to `super()`, and the six explicit
+`close_text_popouts()` calls are deleted. Tk has one way to take a widget down
+from Python, so every route ends there — including one no explicit call ever
+covered: `tkinter.BaseWidget.destroy` calls each child's *Python* `destroy` in
+turn, so closing the window behind the editor reaches the guard too
+(`TTP::test_tpom5_destroying_the_window_behind_the_editor_closes_its_pop_outs`).
+
+The guard shrank with it, from four rules policing call sites to three
+policing the one method: that it exists and calls the close, that the close
+cannot be reordered after the delegation, and that nothing in `screens/`
+reaches past it to Tcl's own `destroy`. The close is wrapped in
+`try/except (tk.TclError, AttributeError)`, because a `destroy` that raises
+leaves a dead editor on screen.
+
+One behaviour changed with it: `on_dialog_close` fires `on_close_callback`
+*before* the pop-outs close, where it used to fire after. `on_dialog_close`
+only refreshes the list behind the editor and saves nothing, so the order does
+not matter — but it is a change, recorded here rather than left for a reader
+to find. All four structural mutations and all six routes are mutation-checked
+red.
+
+All five gate rounds are recorded in
 `docs/unused-docs/changes/2026-12-03-editor-text-panels-qa-gate.md`.
 
 ## 10. Adjacent issues found, not fixed
@@ -332,8 +362,8 @@ All four gate rounds are recorded in
   and the editor they reopen, are still unasserted. One `BACKLOG.md` line.
 - **Cancel never fires `on_close_callback`**, so the list behind the editor is
   not refreshed when the user cancels, while the window-manager close does
-  refresh it. Pre-existing, unchanged by `cancel_dialog`, and a behaviour
-  change the UI-regression policy says needs approval rather than a quiet fix.
+  refresh it. Pre-existing, unchanged by this batch, and a behaviour change
+  the UI-regression policy says needs approval rather than a quiet fix.
   One `BACKLOG.md` line.
 - **Every editor test in the suite flashes a mapped window** for as long as
   conftest takes to re-withdraw it, and takes macOS keyboard focus with it.

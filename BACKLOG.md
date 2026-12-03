@@ -65,11 +65,12 @@ Spec: `docs/spec_2026-12-03_editor_text_panels.md`, §9.
 - **TXP-A5 — Cancel does not fire `on_close_callback`.** Low, and pre-existing.
   `btn_cancel` destroys the editor without running the callback the
   window-manager close runs, so the list behind it is refreshed when the user
-  closes the window and not when the user cancels. `cancel_dialog` (added
-  2026-12-03 so Cancel closes its text pop-outs) deliberately kept that
-  difference: routing Cancel through `on_dialog_close` would change a visible
-  behaviour, which `docs/AGENT_UI_REGRESSION_POLICY.md` says needs approval.
-  Decide which one is right rather than leaving two.
+  closes the window and not when the user cancels. The 2026-12-03 batch kept
+  that difference deliberately, twice over: first with a `cancel_dialog`
+  method, then with the `ItemEditorDialog.destroy` override that replaced it.
+  Routing Cancel through `on_dialog_close` would change a visible behaviour,
+  which `docs/AGENT_UI_REGRESSION_POLICY.md` says needs approval. Decide which
+  one is right rather than leaving two.
 
 - **TXP-A7 — `SetParentDialog.select_parent` and `.clear_parent` are otherwise
   untested.** Low. The 2026-12-03 batch added the first test either has ever

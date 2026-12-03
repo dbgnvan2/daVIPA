@@ -34,6 +34,18 @@ treat a local assigned from a tracked name as the same object. Nine mutations
 are red against the final version, including one that only moves the guard to
 after the destroy and one that destroys through an alias of `self`.
 
+**Superseded the same day.** The hole above was the argument for removing the
+need for the guard rather than widening it again. `ItemEditorDialog` now
+overrides `destroy` to close its pop-outs before delegating to `super()`, and
+the six explicit calls are deleted — Tk has one way to take a widget down from
+Python, and `tkinter.BaseWidget.destroy` calls each child's Python `destroy`
+in turn, so every route ends there, the app window's cascade included. The
+four call-site rules are gone; three rules police the one method instead
+(it exists and closes, the close cannot be reordered after the delegation,
+nothing reaches past it to Tcl's `destroy`). The four rules described above
+are what the file held between `e3423a5` and that change, and are kept here
+because the aliasing hole is the reason the override exists.
+
 The original entry, verbatim:
 
 - **TXP-A6 — a tear-down route passed as a callback is invisible to a grep for
