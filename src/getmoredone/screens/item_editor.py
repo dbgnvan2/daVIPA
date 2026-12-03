@@ -1775,6 +1775,12 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
     def view_parent_item(self, parent_id: str):
         """Open the parent item in a new editor dialog."""
         callback = self.on_close_callback  # Save callback before destroying
+        # TPO-M5 — this is the second of the three paths that tear this window
+        # down, and it bypassed on_dialog_close. An open pop-out was left to
+        # Tk's cascade, which destroys the child window without running its
+        # close handler: the text in it never reached the inline box and its
+        # size was never remembered. Found by the pre-push gate.
+        self.close_text_popouts()
         self.destroy()
         ItemEditorDialog(self.master, self.db_manager, parent_id,
                          vps_manager=self.vps_manager, on_close_callback=callback)
@@ -1938,6 +1944,10 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             # exactly the sequence that loses it (P2).
             self._apply_project_link(self.item_id)
 
+            # TPO-M5 — the third tear-down path, same reason as
+            # view_parent_item: close the pop-outs rather than let the cascade
+            # take them with their close handler unrun.
+            self.close_text_popouts()
             self.destroy()
             ItemEditorDialog(
                 self.master,
