@@ -309,9 +309,117 @@ FINDINGS
    wired the three explicit Python-level destroy paths too -- "the app window
    closing while a child Toplevel is open" was never routed through either
    handler, for any of this editor's dialogs, not only the pop-outs -- so it
-   is scope for a design discussion, not a regression introduced by this
+   it is scope for a design discussion, not a regression introduced by this
    batch. Named per the brief's instruction to check for any OTHER path that
    can abandon the editor with a pop-out open, not filed as a FINDING because
    it is pre-existing and out of the diff being gated.
 
 VERDICT: REJECTED
+
+================================================================================
+ROUND 3
+================================================================================
+
+RANGE:     origin/main...HEAD
+Reproduce: git diff origin/main..HEAD
+
+COMMITS:   2 new since round 2 (plus the 8 already covered there)
+  3a3a685 test: the weekly-tactic stub needs the pop-out close too
+  6e0d1e0 docs: the second gate round and the stale stub it found
+
+APPLICABLE: P19 (producer/consumer contract drift, this round narrowed to
+            "is the fix itself drift-proof, and is it the only drifted
+            double"), P26 (fix commits introduce new bugs)
+
+CHECKED:
+  - 3a3a685's diff in full (the only src/test change this round; 6e0d1e0 is
+    docs-only, diffed and read, makes no claim the diff does not support)
+  - `close_text_popouts()` in item_editor_text_panels.py (re-read): it loops
+    `getattr(self, "text_popouts", {})` -- a stub with no `text_popouts`
+    attribute at all iterates zero pop-outs and returns, cleanly, with no
+    AttributeError. The round-2 failure was never about that getattr; it was
+    that the stub (a `SimpleNamespace`) had no `close_text_popouts` attribute
+    at all, so `self.close_text_popouts()` inside
+    `apply_weekly_tactic_selection` raised before the loop body was ever
+    reached. Binding the real method supplies the missing attribute; whether
+    it is bound as the real implementation or a no-op makes no observable
+    difference for *this* stub today, because the stub carries no
+    `text_popouts` dict for the real implementation's loop to act on and
+    nothing after the call reads `text_popouts` or asserts on a pop-out
+    having been closed.
+  - Checked for the counterfactual the brief asked for -- "does binding the
+    real method hide something a no-op would have surfaced" -- by looking for
+    any other attribute `close_text_popouts` reads through plain (non-getattr)
+    access that this stub lacks: there are none; the method's only external
+    read is the single `getattr(self, "text_popouts", {})` call, already
+    covered above. So neither direction applies here: the real binding does
+    not hide a drift a no-op would catch (there is nothing left for it to
+    catch once the attribute exists), and a no-op would not have caught
+    anything this stub exercises either, since the test's own assertion
+    (`get_project_board_ids_for_item(...) == [board.id]`) does not depend on
+    `close_text_popouts`'s body at all -- a no-op would have passed the test
+    just as the real binding does. The real binding is still the right choice
+    on the stated rationale (consistency with the batch's other four stubs,
+    and it is one line closer to "this stub behaves like the real object" if
+    a later test on this fixture ever does open a pop-out), not because this
+    round found a scenario where a no-op would have been silently wrong.
+  - Re-ran the five-method x five-stub-file matrix the brief named, rather
+    than trusting round 2's partial pass on it:
+    `sync_text_popouts` / `close_text_popouts` / `_write_inline_text` /
+    `refresh_text_popout` / `_popout_alive` grepped across
+    tests/test_item_editor_missing_row.py, tests/test_item_editor_project_link.py,
+    tests/test_item_editor_weekly_tactic_ui.py, tests/test_item_editor.py.
+    Every hit binds the real method onto a stub (`_bind_form_builder`'s
+    `sync_text_popouts` in missing_row/project_link, the weekly_tactic stub's
+    `sync_text_popouts`, the project_link stub's new `close_text_popouts`,
+    and `test_item_editor.py`'s `_write_inline_text` / `refresh_text_popout`
+    / `_popout_alive` trio at lines 604-607) -- no stub sets any of the five
+    to a no-op or omits one a reachable call needs.
+  - Cross-checked the five methods' three production call sites
+    (`close_text_popouts` x3: `on_dialog_close` 1767, `view_parent_item` 1783,
+    `apply_weekly_tactic_selection` 1950; `sync_text_popouts` x3:
+    `build_item_from_form` form-mixin line 45, `create_sub_item` 1500, the
+    timer snapshot 1794; `_write_inline_text`/`refresh_text_popout` paired at
+    1557-1561 in the timer reload) against every *unbound* call a test makes
+    on a hand-built stub (not a stub set up by the constructor): the only
+    unbound calls of these three guarded production methods found anywhere
+    in the four files are `ItemEditorDialog.apply_weekly_tactic_selection`
+    at tests/test_item_editor_project_link.py:754 (now fixed) and
+    `ItemEditorDialog._on_timer_closed(dialog)` at
+    tests/test_item_editor.py:513, whose stub (built a few lines above, not
+    reproduced here) already carries bound `_write_inline_text`,
+    `refresh_text_popout` and `_popout_alive` at lines 604-607 --
+    `_on_timer_closed` does not call `close_text_popouts` or
+    `sync_text_popouts` (grepped directly: neither name appears in its body),
+    so that call needed exactly the three it has and no fourth. The
+    `on_dialog_close=lambda: ...` entries in test_item_editor.py (lines 665,
+    675, 688, 702) are stubs *replacing* `on_dialog_close` as a callback
+    collaborator, not calls into the real guarded method, so they are not a
+    fourth site of the same risk.
+  - Test run (this machine, `taskpolicy -b`, `GETMOREDONE_NO_MAPPED_WINDOWS=1`,
+    `./venv/bin/python -m pytest -p no:cacheprovider --timeout=180`):
+    tests/test_item_editor_text_panels.py tests/test_item_editor.py
+    tests/test_item_editor_missing_row.py tests/test_item_editor_project_link.py
+    tests/test_item_editor_weekly_tactic_ui.py tests/test_ui_presence.py
+    tests/test_ci_contract.py
+    -> 211 passed, 1 skipped (display-only CI check), 65.05s. One more pass
+    than round 2's 210, consistent with exactly the one previously-red test
+    (`test_sweep2_setting_a_tactic_does_not_discard_a_pending_project`) now
+    passing and nothing else moving.
+
+NOT COVERED: everything named NOT COVERED in rounds 1 and 2 (logic
+  correctness beyond data-loss/staleness, concurrency, authz, injection,
+  performance, dependency risk, API compatibility, architecture, test quality
+  beyond whether a test can fail); the divider drag math and timer-reload
+  race (unchanged, re-verified only by the passing re-run, not re-read line
+  by line this round); the pre-existing window-manager-cascade gap named as
+  scope in round 2's Finding 3, still unfixed and still out of this diff.
+
+FINDINGS: none. This round's two commits are a five-line test diff and a
+  docs-only commit; no production code changed since round 2's REJECTED
+  verdict, so the only thing left to verify was whether the named fix was
+  correct and whether it was the only stale double in the batch's test
+  doubles. Both checks above came back clean, and the full scoped suite is
+  green with the exact expected delta from round 2.
+
+VERDICT: APPROVED

@@ -62,6 +62,25 @@ Spec: `docs/spec_2026-12-03_editor_text_panels.md`, §9.
   where they are. Worth a line somewhere a reader will find before copying the
   wrong one.
 
+- **TXP-A5 — Cancel does not fire `on_close_callback`.** Low, and pre-existing.
+  `btn_cancel` destroys the editor without running the callback the
+  window-manager close runs, so the list behind it is refreshed when the user
+  closes the window and not when the user cancels. `cancel_dialog` (added
+  2026-12-03 so Cancel closes its text pop-outs) deliberately kept that
+  difference: routing Cancel through `on_dialog_close` would change a visible
+  behaviour, which `docs/AGENT_UI_REGRESSION_POLICY.md` says needs approval.
+  Decide which one is right rather than leaving two.
+
+- **TXP-A6 — a tear-down route passed as a callback is invisible to a grep for
+  the call.** Medium, and process-shaped. Three `learning-qa` rounds verified
+  "all three `self.destroy()` sites are guarded" by grepping
+  `self\.destroy()`; the Cancel button holds `command=self.destroy`, no
+  parentheses, and so was never in the count. The same blind spot covers every
+  `command=self.<method>` in the 50+ screens. A check that resolves button
+  commands — `grep -n "command=self\."` beside the behavioural grep, or a test
+  that walks a dialog's buttons and asserts each command is a guarded method —
+  would make the claim true instead of plausible.
+
 ## Follow-ups from the red-suite batch (filed 2026-11-18)
 
 - **TST-A1 — a test behind `mapped_windows` is only ever run by CI, and CI is

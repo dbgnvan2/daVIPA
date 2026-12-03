@@ -1254,7 +1254,8 @@ Main fields:
   and the box in the editor is greyed while the window is open so there is only ever
   one copy to edit. Why: Read and write a long field without squinting at a small box.
   Nothing is written to the database until you Save in the editor, as usual — closing
-  the pop-out is not a save.
+  the pop-out is not a save. You can leave the window open: Save, Cancel, Add Subtasks
+  and Create Note all read what is in it.
 - **Deliverable** — What: The crisp "done = ..." for this item, in one line. A checkable
   artifact, not a time-box: *"Draft section 2's opening paragraph"*, never *"work on the
   report for 25 min"*. Why: It is what the Timer's reward protocol is contingent on. If

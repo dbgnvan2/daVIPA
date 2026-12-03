@@ -2629,9 +2629,9 @@ Spec: `docs/spec_2026-12-03_editor_text_panels.md`.
 | **TBR-M4** | the ratio persists; an impossible stored value falls back | done | `app_settings.py::item_editor_text_split_ratio`, `text_split.py::clamp_text_ratio`, `item_editor_text_panels.py::persist_text_split`, `init_text_panels` | `TTP::test_tbrm4_the_ratio_is_saved_on_release_and_read_back_when_the_editor_opens`, `TTP::test_tbrm4_a_stored_ratio_outside_the_open_unit_interval_falls_back_to_the_default`, `TTP::test_tbrm4_a_valid_stored_ratio_is_not_quietly_replaced` |
 | **TPO-M1** | a Pop Out button on each field's label row | done | `item_editor_text_panels.py::create_text_field_header`, `TEXT_FIELDS` | `TTP::test_tpom1_each_text_field_has_a_pop_out_button`, `tests/test_ui_presence.py::test_item_editor_ui_elements_presence` |
 | **TPO-M2** | a resizable window holding that field, named after it | done | `screens/text_popout.py::TextPopoutWindow` | `TTP::test_tpom2_the_pop_out_opens_with_the_fields_current_text_and_names_the_field`, `TTP::test_tpom2_an_untitled_new_item_is_named_rather_than_left_blank` |
-| **TPO-M3** | the pop-out writes nothing to the database; the inline box stays the source of truth | done | `text_popout.py` (no db manager at all), `item_editor_text_panels.py::_write_inline_text`, `sync_text_popouts`; called from `item_editor_form.py::build_item_from_form`, `item_editor.py::create_sub_item`, `item_editor.py::_current_timer_field_values` | `TTP::test_tpom3_editing_in_the_pop_out_reaches_the_inline_textbox`, `TTP::test_tpom3_the_pop_out_writes_nothing_to_the_database`, `TTP::test_tpom3_the_saved_item_carries_text_typed_only_in_the_pop_out`, `TTP::test_tpom3_create_sub_item_sees_pop_out_text`, `TTP::test_tpom3_sync_drops_a_pop_out_that_has_been_destroyed` |
+| **TPO-M3** | the pop-out writes nothing to the database; the inline box stays the source of truth | done | `text_popout.py` (no db manager at all), `item_editor_text_panels.py::_write_inline_text`, `sync_text_popouts`; called from `item_editor_form.py::build_item_from_form`, `item_editor.py::create_sub_item`, `item_editor.py::_current_timer_field_values`, `item_editor_notes.py::_build_note_seed_content` | `TTP::test_tpom3_editing_in_the_pop_out_reaches_the_inline_textbox`, `TTP::test_tpom3_the_pop_out_writes_nothing_to_the_database`, `TTP::test_tpom3_the_saved_item_carries_text_typed_only_in_the_pop_out`, `TTP::test_tpom3_create_sub_item_sees_pop_out_text`, `TTP::test_tpom3_sync_drops_a_pop_out_that_has_been_destroyed`, `TTP::test_tpom3_the_note_seed_reads_an_open_pop_out` |
 | **TPO-M4** | one editable copy: the inline box is read-only while popped out; a second click reuses the window | done | `item_editor_text_panels.py::open_text_popout`, `_set_inline_state`, `_popout_alive` | `TTP::test_tpom4_the_inline_box_is_read_only_while_its_pop_out_is_open_and_editable_after`, `TTP::test_tpom4_the_other_fields_box_stays_editable`, `TTP::test_tpom4_a_second_click_reuses_the_open_window`, `TTP::test_tpom4_a_field_whose_window_was_destroyed_can_be_popped_out_again` |
-| **TPO-M5** | *every* path that tears the editor down syncs and closes a pop-out; a timer reload refreshes one | done | `item_editor_text_panels.py::close_text_popouts`, `refresh_text_popout`; `item_editor.py::on_dialog_close`, `view_parent_item`, `apply_weekly_tactic_selection`, `_reload_editable_notes` | `TTP::test_tpom5_closing_the_editor_syncs_and_destroys_an_open_pop_out`, `TTP::test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs`, `TTP::test_tpom5_a_timer_reload_refreshes_an_open_pop_out`, `TTP::test_tpom5_a_reload_does_not_leave_a_popped_out_box_editable` |
+| **TPO-M5** | *every* path that tears the editor down syncs and closes a pop-out; a timer reload refreshes one | done | `item_editor_text_panels.py::close_text_popouts`, `refresh_text_popout`; `item_editor.py::on_dialog_close`, `cancel_dialog`, `view_parent_item`, `apply_weekly_tactic_selection`, `_reload_editable_notes` | `TTP::test_tpom5_closing_the_editor_syncs_and_destroys_an_open_pop_out`, `TTP::test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs`, `TTP::test_tpom5_a_timer_reload_refreshes_an_open_pop_out`, `TTP::test_tpom5_a_reload_does_not_leave_a_popped_out_box_editable`, `TTP::test_tpom5_the_cancel_button_is_wired_to_the_path_that_closes_pop_outs` |
 | **TPO-M6** | the pop-out's size persists; it opens centred on the editor | done | `app_settings.py::item_editor_popout_width`/`_height`, `text_popout.py::size_from_geometry`, `_apply_initial_geometry`, `_persist_size`, `close` | `TTP::test_tpom6_the_pop_out_size_is_saved_on_close_and_used_on_the_next_open`, `TTP::test_tpom6_a_size_below_the_minimum_is_not_written_back`, `TTP::test_tpom6_closing_twice_reports_once`, `TTP::test_tpom6_the_window_stands_alone_without_settings` |
 | **TBR/TPO-D1** | docs | done | `docs/USER_GUIDE.md` (the two Edit Action Item entries plus the divider and Pop Out entries), this file, `docs/DOCUMENTATION_INDEX.md` | no test (no guard reads prose) |
 
@@ -2646,11 +2646,29 @@ of this batch over TPO-M5: `view_parent_item` and
 `apply_weekly_tactic_selection` destroy the editor without going through
 `on_dialog_close`, and Tk's cascade takes a child window without running its
 close handler. Both fixed here, with the test above covering all three
-tear-down paths. Report:
+tear-down paths. It ran three rounds in all -- round 2 rejected for a stale
+test double against the round-1 fix, round 3 approved -- and the report is
 `docs/unused-docs/changes/2026-12-03-editor-text-panels-qa-gate.md`.
 
-16 mutations were run against these tests, every one red: the sync call in the
+Because round 1 produced a high-severity finding, AGENTS.md requires a further
+cold pass in a **different failure family**; that was `/code-review` over the
+same range, and it is where the last two defects came from. Both were the shape
+the three failure-pattern rounds had been chasing, and both were invisible to
+how those rounds checked it:
+
+- **Cancel was a fourth tear-down path.** `btn_cancel` held
+  `command=self.destroy` -- the bound method, no parentheses -- so a grep for
+  `self.destroy()` reported three sites and missed it, three times. Fixed with
+  `cancel_dialog`. A behavioural test cannot catch a re-wiring, because both
+  callables end in the same `destroy`, so the guard asserts the stored command.
+- **The note seed was a fourth read site.** `_build_note_seed_content` read the
+  inline box without syncing, so on an existing item a note was seeded from the
+  pre-pop-out string -- masked on a new item, where `build_item_from_form`
+  syncs on the way through.
+
+19 mutations were run against these tests, every one red: the sync call in the
 form builder, the state lift and the disable-on-open, the weight floor, the
 drag clamp, the ratio persistence, the reload refresh, the editor-close sync,
-`apply_text_split` in `create_form`, `init_text_panels`, the
-close-twice guard, and the two tear-down paths the gate found.
+`apply_text_split` in `create_form`, `init_text_panels`, the close-twice guard,
+the two tear-down paths the gate found, and the three from the cold pass (the
+Cancel close, the Cancel wiring, the note-seed sync).

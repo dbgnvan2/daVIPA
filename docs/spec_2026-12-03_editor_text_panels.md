@@ -252,7 +252,44 @@ new call sites are safe — each runs while the editor is still alive, and in
 closing write cannot reach the row — and that all three `self.destroy()` sites
 are now guarded, with `WM_DELETE_WINDOW` bound to the fourth.
 
-Both rounds are recorded in
+**Round 3** read that fix and the five-method x five-stub matrix behind it and
+**APPROVED**: no production code had changed since round 2, the fix was the
+only stale double, and the scoped suite was green with exactly the expected
+one-test delta.
+
+**The different-family cold pass** AGENTS.md requires after a high-severity
+finding was `/code-review` over the same range — correctness rather than
+failure patterns. It found the two the three `learning-qa` rounds had not, both
+the same shape they had been chasing:
+
+- **The Cancel button is a fourth tear-down path.** `btn_cancel` was wired
+  `command=self.destroy` — the bound method, no parentheses — so every grep for
+  `self.destroy()` across three gate rounds reported three call sites and
+  missed it. An open pop-out went with Tk's cascade, close handler unrun, and
+  the size the user had just dragged it to was never written back (TPO-M6).
+  Fixed with `cancel_dialog`, which closes the pop-outs and then destroys;
+  deliberately not routed through `on_dialog_close`, because that would also
+  fire `on_close_callback`, which Cancel has never done. Guarded two ways:
+  `TTP::test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs`
+  now drives all four paths, and
+  `TTP::test_tpom5_the_cancel_button_is_wired_to_the_path_that_closes_pop_outs`
+  asserts the stored command, because a behavioural test cannot tell the two
+  callables apart — both end in the same `destroy`.
+- **The Obsidian note seed is a fourth read site.**
+  `_build_note_seed_content` promises in its own docstring to read "whatever
+  the user currently has on screen" and read the inline box without syncing.
+  On a new item the bug was masked, because `save_item_if_needed` goes through
+  `build_item_from_form`, which syncs; on an existing item that function
+  returns as soon as it sees an item_id, so the seed was built from the
+  pre-pop-out string and the user's typing was simply absent from the note.
+  Fixed with one `sync_text_popouts()` call; guarded by
+  `TTP::test_tpom3_the_note_seed_reads_an_open_pop_out`.
+
+The lesson is the grep, not the reviewer: a tear-down route passed as a
+callback is invisible to a search for the call. Both fixes are
+mutation-checked red.
+
+All three gate rounds are recorded in
 `docs/unused-docs/changes/2026-12-03-editor-text-panels-qa-gate.md`.
 
 ## 10. Adjacent issues found, not fixed
@@ -272,6 +309,11 @@ Both rounds are recorded in
   which turned a wiring mistake in this batch into three fields that silently
   did not reload. The tests caught it; in the app it would have looked like a
   reload the user's edits had legitimately blocked. One `BACKLOG.md` line.
+- **Cancel never fires `on_close_callback`**, so the list behind the editor is
+  not refreshed when the user cancels, while the window-manager close does
+  refresh it. Pre-existing, unchanged by `cancel_dialog`, and a behaviour
+  change the UI-regression policy says needs approval rather than a quiet fix.
+  One `BACKLOG.md` line.
 - **Every editor test in the suite flashes a mapped window** for as long as
   conftest takes to re-withdraw it, and takes macOS keyboard focus with it.
   Fixed inside this batch's own test file only; the same two lines would fix
