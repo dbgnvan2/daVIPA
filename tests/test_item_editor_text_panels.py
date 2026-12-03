@@ -20,6 +20,7 @@ from conftest import withdrawn_root
 from src.getmoredone.app_settings import AppSettings
 from src.getmoredone.models import ActionItem
 from src.getmoredone.screens.item_editor import ItemEditorDialog
+from src.getmoredone.screens.item_editor_dialogs import SetParentDialog
 from src.getmoredone.screens.item_editor_text_panels import TEXT_FIELDS
 from src.getmoredone.screens.text_popout import (
     MIN_POPOUT_HEIGHT,
@@ -518,6 +519,44 @@ def test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs():
     from_cancel = canceller.text_popouts["description"]
     canceller.cancel_dialog()
     assert from_cancel._closed, "Cancel orphaned the pop-out"
+
+
+def test_tpom5_set_parent_reopening_the_editor_closes_its_pop_outs():
+    """The fifth and sixth paths, and the ones no grep in item_editor.py sees.
+
+    ``SetParentDialog`` calls ``self.parent_dialog.destroy()`` -- the editor
+    torn down by another object, from another module -- so neither the search
+    for ``self.destroy()`` nor the one for ``command=self.`` that found Cancel
+    could reach it. Set Parent is modal but leaves the editor alive behind it,
+    so a pop-out can be open when Select or Clear fires.
+
+    Driven unbound against a stub, because a real ``SetParentDialog`` calls
+    ``grab_set`` on a window this suite keeps withdrawn. Everything the method
+    touches on the editor side is the real editor.
+    """
+    parent = ActionItem(id="p1", who="Self", title="Parent")
+
+    for label, drive in (
+        ("Select", lambda stub: SetParentDialog.select_parent(stub, "p1")),
+        ("Clear", lambda stub: SetParentDialog.clear_parent(stub)),
+    ):
+        editor = _dialog(item=parent, item_id="c1")
+        editor.open_text_popout("next_action")
+        popout = editor.text_popouts["next_action"]
+
+        stub = SimpleNamespace(
+            parent_dialog=editor,
+            db_manager=editor.db_manager,
+            current_item_id="c1",
+            vps_manager=MagicMock(),
+            on_close_callback=None,
+            destroy=lambda: None,
+        )
+        stub._reopen_parent_editor = lambda: SetParentDialog._reopen_parent_editor(stub)
+
+        drive(stub)
+
+        assert popout._closed, f"{label} orphaned the pop-out"
 
 
 def test_tpom5_the_cancel_button_is_wired_to_the_path_that_closes_pop_outs():
