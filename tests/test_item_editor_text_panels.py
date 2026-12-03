@@ -509,6 +509,48 @@ def test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs():
     refiler.apply_weekly_tactic_selection("wa1", None, "Week 1", "w1")
     assert from_refile._closed, "Set Wk Tactic orphaned the pop-out"
 
+    # The fourth path, and the one two gate rounds missed: Cancel was wired
+    # straight to ``self.destroy`` as a button command, so a grep for the call
+    # with its parentheses never saw it. Found by the cold pass in the other
+    # failure family that AGENTS.md requires after a high-severity finding.
+    canceller = _dialog(item=parent, item_id="p1")
+    canceller.open_text_popout("description")
+    from_cancel = canceller.text_popouts["description"]
+    canceller.cancel_dialog()
+    assert from_cancel._closed, "Cancel orphaned the pop-out"
+
+
+def test_tpom5_the_cancel_button_is_wired_to_the_path_that_closes_pop_outs():
+    """A behavioural test on Cancel cannot see which callable the button holds.
+
+    The bug was exactly that: ``command=self.destroy`` reaches the same
+    ``destroy`` the guarded path ends with, so the editor closed correctly and
+    only the pop-out's unsaved size was lost. Asserting on the stored command
+    is what stops it being re-wired back.
+    """
+    dialog = _dialog()
+
+    assert dialog.btn_cancel.cget("command") == dialog.cancel_dialog
+
+
+def test_tpom3_the_note_seed_reads_an_open_pop_out():
+    """Create Note builds its seed from the live fields, pop-out included.
+
+    On an existing item nothing else on that path syncs:
+    ``save_item_if_needed`` returns as soon as it sees an item_id and never
+    reaches ``build_item_from_form``, so the seed was built from the read-only
+    inline mirror and the user's typing was simply absent from the note.
+    """
+    item = ActionItem(id="i1", who="Self", title="T", description="")
+    dialog = _dialog(item=item, item_id="i1")
+    dialog.open_text_popout("description")
+    dialog.text_popouts["description"].text.insert("1.0", "typed in the pop-out")
+
+    seed = dialog._build_note_seed_content()
+
+    assert "## Description" in seed
+    assert "typed in the pop-out" in seed
+
 
 def test_tpom5_a_timer_reload_refreshes_an_open_pop_out():
     """The timer wrote to this item while the editor sat open behind it.

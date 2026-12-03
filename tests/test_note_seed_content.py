@@ -4,6 +4,9 @@ Description and Next Action (create-note-from-item flow).
 """
 
 from src.getmoredone.screens.item_editor_notes import ItemEditorNotesMixin
+from src.getmoredone.screens.item_editor_text_panels import (
+    ItemEditorTextPanelsMixin,
+)
 
 
 class _FakeTextbox:
@@ -16,8 +19,14 @@ class _FakeTextbox:
         return self._text
 
 
-class _Holder(ItemEditorNotesMixin):
-    """Bare host object so we can exercise the mixin method in isolation."""
+class _Holder(ItemEditorNotesMixin, ItemEditorTextPanelsMixin):
+    """Bare host object so we can exercise the mixin method in isolation.
+
+    Carries the text-panels mixin for real, not a no-op ``sync_text_popouts``:
+    the seed now pulls an open pop-out into the inline box before reading it
+    (TPO-M3), and the real implementation reaches ``text_popouts`` through
+    getattr, so a holder with no pop-outs is a case it has to handle.
+    """
 
 
 def test_seed_includes_description_and_next_action():
