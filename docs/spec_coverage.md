@@ -2681,3 +2681,14 @@ drag clamp, the ratio persistence, the reload refresh, the editor-close sync,
 the two tear-down paths the gate found, the three from the cold pass (the
 Cancel close, the Cancel wiring, the note-seed sync), and the Set Parent
 reopen.
+
+The question that would have found all six at once -- who can destroy an
+editor, and do they close its pop-outs first -- is now
+`tests/test_editor_teardown_routes.py`: four rules derived from the AST, each
+asserting the exact set of routes it finds, so a seventh route fails the
+app-only run instead of waiting for a review. It closes `BACKLOG.md` TXP-A6
+(`docs/unused-docs/backlog_archive_2026-12-03.md`). Nine further mutations are
+red against it, one of which is a hole the guard had when first written:
+written to watch `self.parent_dialog.destroy()`, it could not see the fix it
+was protecting, because that fix works through a local alias. All four rules
+now read a local assigned from a tracked name as the same object.

@@ -78,20 +78,6 @@ Spec: `docs/spec_2026-12-03_editor_text_panels.md`, §9.
   place, are unasserted — on a path that writes to the database and replaces a
   window.
 
-- **TXP-A6 — a tear-down route passed as a callback is invisible to a grep for
-  the call.** Medium, and process-shaped. Three `learning-qa` rounds verified
-  "all three `self.destroy()` sites are guarded" by grepping
-  `self\.destroy()`; the Cancel button holds `command=self.destroy`, no
-  parentheses, and so was never in the count. The same blind spot covers every
-  `command=self.<method>` in the 50+ screens. A check that resolves button
-  commands — `grep -n "command=self\."` beside the behavioural grep, or a test
-  that walks a dialog's buttons and asserts each command is a guarded method —
-  would make the claim true instead of plausible. Widened 2026-12-03: resolving
-  `command=` was itself not enough. `SetParentDialog` holds a reference to the
-  editor and calls `parent_dialog.destroy()` from another module, which neither
-  search reaches. The question that finds all six at once is *who can hold a
-  reference to an `ItemEditorDialog`*, not what the editor calls on itself.
-
 ## Follow-ups from the red-suite batch (filed 2026-11-18)
 
 - **TST-A1 — a test behind `mapped_windows` is only ever run by CI, and CI is
