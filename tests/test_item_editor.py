@@ -551,15 +551,25 @@ def test_refresh_timer_button_state_noop_without_button():
 
 
 class _FakeWidget:
-    """Minimal stand-in for a CTk text/entry widget in reload tests."""
+    """Minimal stand-in for a CTk text/entry widget in reload tests.
+
+    ``configure(state=...)`` is here because TPO-M4 makes a popped-out field's
+    inline box read-only and the reload lifts that state to write. A fake
+    without it would make the reload raise AttributeError into a handler that
+    swallows it, which reads exactly like a field that chose not to reload.
+    """
     def __init__(self, initial=""):
         self.content = initial
+        self.state = "normal"
     def get(self, *args):
         return self.content
     def delete(self, *args):
         self.content = ""
     def insert(self, index, text):
         self.content = text
+    def configure(self, **kwargs):
+        if "state" in kwargs:
+            self.state = kwargs["state"]
 
 
 def _reload_dialog(fresh, snapshot, current):
@@ -586,6 +596,15 @@ def _reload_dialog(fresh, snapshot, current):
             "planned_minutes": pm.get().strip(),
         },
     )
+    # TPO-M5 — the reload writes the two long fields through the text-panels
+    # mixin, because a popped-out field's inline box is read-only and a plain
+    # insert into it is silently dropped. The real methods, bound to the stub:
+    # both reach ``text_popouts`` through getattr, so a stub with none is a
+    # case they handle. A no-op here would have left the reload untested.
+    dialog._write_inline_text = lambda field, value: ItemEditorDialog._write_inline_text(
+        dialog, field, value)
+    dialog.refresh_text_popout = lambda field, value: ItemEditorDialog.refresh_text_popout(
+        dialog, field, value)
     return dialog, desc, nxt, pm
 
 

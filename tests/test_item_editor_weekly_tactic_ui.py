@@ -190,6 +190,8 @@ def _stamp_stub(value):
             info=lambda *a, **k: None),
     )
     stub.extract_factor_value = lambda text: ItemEditorDialog.extract_factor_value(stub, text)
+    # TPO-M3 — the builder syncs open pop-outs before reading the form.
+    stub.sync_text_popouts = lambda: ItemEditorDialog.sync_text_popouts(stub)
     stub._canonical_weekly_tactic_title = lambda *a: a[0]
     stub._warn = lambda *a, **k: ItemEditorDialog._warn(stub, *a, **k)
     return stub, warnings

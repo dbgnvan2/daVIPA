@@ -110,7 +110,8 @@ def _bind_form_builder(stub):
     every save raise inside the try block and report a validation failure.
     """
     for name in ("build_item_from_form", "apply_new_item_fields",
-                 "validate_item_for_save", "insert_new_item", "_warn"):
+                 "validate_item_for_save", "insert_new_item", "_warn",
+                 "sync_text_popouts"):
         setattr(stub, name, _bound(stub, name))
     return stub
 

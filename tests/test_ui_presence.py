@@ -48,6 +48,12 @@ def test_item_editor_ui_elements_presence(mock_app, mock_db):
     assert hasattr(dialog, "title_entry"), "Missing Title entry"
     assert hasattr(dialog, "description_text"), "Missing Description text"
     assert hasattr(dialog, "next_action_text"), "Missing Next Action text"
+    # TBR-M1/TPO-M1 — the divider between the two long fields, and the Pop Out
+    # button on each. Part of the editor's visible contract.
+    # Spec: docs/spec_2026-12-03_editor_text_panels.md
+    assert hasattr(dialog, "text_split_handle"), "Missing Description/Next Action divider"
+    assert hasattr(dialog, "popout_description_button"), "Missing Description Pop Out button"
+    assert hasattr(dialog, "popout_next_action_button"), "Missing Next Action Pop Out button"
     # RP-4.1 — the reward protocol's scope field.
     # Spec: docs/spec_2026-08-23_dopamine_reward_protocol.md#41-deliverable-field-on-the-item-step-1--scope
     assert hasattr(dialog, "deliverable_entry"), "Missing Deliverable entry"

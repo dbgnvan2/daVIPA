@@ -75,7 +75,12 @@ def _stub(manager, item_id, item, texts):
     for name in ("build_item_from_form", "apply_new_item_fields",
                  "validate_item_for_save", "insert_new_item", "_warn",
                  "extract_factor_value", "_apply_project_link",
-                 "refresh_project_display", "save_item", "save_item_if_needed"):
+                 "refresh_project_display", "save_item", "save_item_if_needed",
+                 # TPO-M3 — the builder pulls open pop-outs into the inline
+                 # boxes first. The real method, not a no-op: it reads
+                 # ``text_popouts`` through getattr, so a stub with no
+                 # pop-outs is a case it has to handle.
+                 "sync_text_popouts"):
         method = getattr(ItemEditorDialog, name)
         setattr(stub, name, (lambda m: lambda *a, **kw: m(stub, *a, **kw))(method))
     stub._canonical_weekly_tactic_title = lambda *a: a[0]
