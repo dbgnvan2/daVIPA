@@ -603,6 +603,7 @@ def _reload_dialog(fresh, snapshot, current):
     # case they handle. A no-op here would have left the reload untested.
     dialog._write_inline_text = lambda field, value: ItemEditorDialog._write_inline_text(
         dialog, field, value)
+    dialog._popout_alive = lambda popout: ItemEditorDialog._popout_alive(dialog, popout)
     dialog.refresh_text_popout = lambda field, value: ItemEditorDialog.refresh_text_popout(
         dialog, field, value)
     return dialog, desc, nxt, pm
