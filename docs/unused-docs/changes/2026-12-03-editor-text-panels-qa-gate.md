@@ -159,3 +159,159 @@ Everything else checked and clean:
     mapped.
 
 VERDICT: REJECTED
+
+================================================================================
+ROUND 2
+================================================================================
+
+RANGE:     origin/main...HEAD
+Reproduce: git diff origin/main...HEAD
+
+COMMITS:   3 new since round 1 (plus the 6 already covered there)
+  bd0fd39 fix: close the pop-outs on the editor's other two tear-down paths
+  d0b98bb test: all three editor tear-down paths close their pop-outs
+  246fab1 docs: the gate round and what it changed
+
+APPLICABLE: P19 (producer/consumer contract drift), P26 (fix commits
+            introduce new bugs), P28-adjacent (a test run scoped to the
+            touched file missed a break in a file the fix did not touch)
+
+CHECKED:
+  - bd0fd39's diff in full: both new `self.close_text_popouts()` calls
+    (`view_parent_item` line 1783, `apply_weekly_tactic_selection` line 1950)
+  - `close_text_popouts`, `_popout_closed`, `_write_inline_text`,
+    `sync_text_popouts` in item_editor_text_panels.py (re-read against the
+    two new call sites, not just the original `on_dialog_close` one)
+  - `TextPopoutWindow.close()` / `_persist_size()` in text_popout.py, to
+    check what runs inside the window the two fixes now close
+  - Every `self.destroy()` call site in item_editor.py (3 total, `grep`
+    verified: `on_dialog_close`, `view_parent_item`,
+    `apply_weekly_tactic_selection` -- same three round 1 named, none added
+    or missed)
+  - `self.protocol("WM_DELETE_WINDOW", self.on_dialog_close)` -- the window
+    manager's own close path is covered, not a fourth silent destroy route
+  - d0b98bb's new test, read in full, and mutation-checked by hand: deleting
+    either of the two `close_text_popouts()` calls from bd0fd39 and re-running
+    `test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs`
+    turns it red on the corresponding assertion (both checked independently)
+  - Test run (this machine, `taskpolicy -b`, `GETMOREDONE_NO_MAPPED_WINDOWS=1`,
+    `./venv/bin/python -m pytest -p no:cacheprovider`):
+    tests/test_item_editor_text_panels.py tests/test_item_editor.py
+    tests/test_item_editor_missing_row.py tests/test_item_editor_project_link.py
+    tests/test_item_editor_weekly_tactic_ui.py tests/test_ui_presence.py
+    tests/test_ci_contract.py
+    -> 1 failed, 210 passed, 1 skipped, 62.34s
+
+NOT COVERED: logic correctness beyond the stated data-loss/staleness lens,
+  concurrency, authz, injection, performance, dependency risk, API
+  compatibility, architecture, test quality beyond whether a test can fail.
+  Not re-covered from round 1: the divider drag math, the timer-reload race
+  (unchanged by this round's commits). New and explicitly named here: the
+  window-manager-level cascade case under Finding 2 below is identified but
+  not fixed or tested in this round -- it is pre-existing behaviour, not
+  something bd0fd39 introduced, so it is reported as scope, not as a new
+  finding against this diff.
+
+FINDINGS
+
+1. P19/P26/P28-adjacent -- HIGH -- tests/test_item_editor_project_link.py:749
+   (`test_sweep2_setting_a_tactic_does_not_discard_a_pending_project`),
+   broken by src/getmoredone/screens/item_editor.py:1950 (bd0fd39)
+   This is a real, currently-red test on HEAD, not a hypothetical:
+     AttributeError: 'types.SimpleNamespace' object has no attribute
+     'close_text_popouts'
+       src/getmoredone/screens/item_editor.py:1950, in
+       apply_weekly_tactic_selection
+   `test_sweep2_...` drives `ItemEditorDialog.apply_weekly_tactic_selection`
+   unbound, against a `SimpleNamespace`-based stub built by `_project_stub()`
+   (line 25) -- the test predates this batch (it was written for the earlier
+   P2 project-link fix) and was never updated to carry a `close_text_popouts`
+   attribute, because the stub only models "enough of the editor to drive the
+   project methods." bd0fd39 added `self.close_text_popouts()` to
+   `apply_weekly_tactic_selection` without touching this stub or running this
+   file. It is exactly the "a derived/stand-in object drifts from the real
+   contract" shape (same family as P19, applied to a test double instead of a
+   second production call site) -- the two production call sites were both
+   fixed correctly (see Finding 2 below), but a *third* caller of the same
+   method -- this test's direct unbound call against a hand-built stub --
+   was missed because the round 1 gate and this round's own `pytest` scope
+   (`tests/test_item_editor_text_panels.py` plus the files the spec commit
+   9bc2439 already named) did not include `test_item_editor_project_link.py`,
+   even though that file was touched earlier in the same batch (777609d,
+   for an unrelated stub-widening) and exercises the very method bd0fd39
+   changed.
+   Why this matters beyond "a test is red": this is not a stale assertion
+   that needs relaxing -- it is the correct production code
+   (`close_text_popouts()` belongs in `apply_weekly_tactic_selection`,
+   confirmed safe at that point, see Finding 2) meeting a test double that
+   was never given the attribute. The fix is in the test (give the stub a
+   no-op `close_text_popouts`, matching how it already stubs `destroy`,
+   `logger`, `_canonical_weekly_tactic_title` for the same reason), not in
+   the production code. Caller: do not relax or delete the assertion this
+   test makes (`get_project_board_ids_for_item(...) == [board.id]`) -- it is
+   still a real, meaningful check of the P2 fix it was written for; add the
+   missing stub attribute and re-run.
+   Confidence: high -- reproduced directly, not inferred; command and full
+   traceback are exactly as shown above, rerunning
+   `./venv/bin/python -m pytest tests/test_item_editor_project_link.py -q`
+   alone reproduces it without the rest of the suite.
+
+2. P6/P19 -- INFORMATIONAL, not a defect -- the two fix call sites
+   themselves (what round 1's Findings 1 and 2 asked to be closed)
+   Read `close_text_popouts()` -> `TextPopoutWindow.close()` against both new
+   call sites:
+     - `view_parent_item` (item_editor.py:1775): `close_text_popouts()` runs
+       while `self` (the editor being left) is still fully alive, immediately
+       before `self.destroy()`. `close()` calls `_persist_size()` (writes to
+       `app_settings`, not touched by the destroy that follows),
+       `on_close` -> `_popout_closed` -> `_write_inline_text` (writes into the
+       still-live `description_text`/`next_action_text` widgets, which are
+       about to be destroyed anyway and are never read again on this path --
+       no observable effect, just dead work) and finally destroys the
+       pop-out `Toplevel` itself, before the parent dialog's own `destroy()`
+       runs. No exception path reaches a handler: `TextPopoutWindow.close()`
+       is idempotent (`if self._closed: return`) and both `set_text`/
+       `_write_inline_text` swallow `tk.TclError`. Registry: `text_popouts`
+       dict entry is popped inside `_popout_closed`, so nothing is left
+       pointing at a destroyed window.
+     - `apply_weekly_tactic_selection` (item_editor.py:1905): the DB write
+       (`update_action_item`, line 1936) happens *before*
+       `close_text_popouts()` (line 1950), so the pop-out's closing write
+       lands only in the (about to be destroyed) inline textbox, never in the
+       DB -- it cannot overwrite or race the save that already happened.
+       Same idempotency/registry guarantees as above.
+   Neither site writes anything the destroy that immediately follows would
+   observe, raises into a caller, or leaves `text_popouts` non-empty for a
+   destroyed window. Round 1's two findings are closed as designed.
+
+3. Re-checked for a third shape of the same root cause (per the brief): none
+   found in the reachable Python-level destroy paths. All three places that
+   call `self.destroy()` on `ItemEditorDialog` now call
+   `close_text_popouts()` immediately before it (verified by `grep -n
+   "self\.destroy()"` over item_editor.py: exactly 3 hits, all preceded by
+   the guard within 1-6 lines), and the window manager's own close
+   (`WM_DELETE_WINDOW`) is bound to `on_dialog_close`, which already carried
+   the guard from the original 5e49a5f commit. The one genuine gap this round
+   surfaced (Finding 1) is not a fourth *production* destroy path -- it is a
+   *test* that calls the guarded method directly against a stub lacking the
+   guard's dependency, which is a different failure family (test-double
+   drift) from the "missing call site" shape round 1 found twice. Per the
+   brief's request to look for a third instance of the *same* shape: there
+   isn't one in production code; what exists instead is the adjacent failure
+   family named in Finding 1.
+   One scenario named but explicitly NOT a finding against this diff, because
+   it predates bd0fd39 and is unchanged by it: a parent window (or the app)
+   being torn down directly tears down this editor and any open pop-out via
+   Tk's own Toplevel cascade, which runs neither `on_dialog_close` nor
+   `close_text_popouts` (`text_popout.py` makes the pop-out `transient()` to
+   the editor, and Tk's transient-child cascade is cleanup Tk does on its own,
+   not a call into this module's close handlers). This was true before 5e79e5f
+   wired the three explicit Python-level destroy paths too -- "the app window
+   closing while a child Toplevel is open" was never routed through either
+   handler, for any of this editor's dialogs, not only the pop-outs -- so it
+   is scope for a design discussion, not a regression introduced by this
+   batch. Named per the brief's instruction to check for any OTHER path that
+   can abandon the editor with a pop-out open, not filed as a FINDING because
+   it is pre-existing and out of the diff being gated.
+
+VERDICT: REJECTED

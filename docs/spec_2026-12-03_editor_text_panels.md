@@ -237,8 +237,23 @@ race is handled and tested, and the divider arithmetic holds at its
 boundaries. Report: `docs/unused-docs/changes/2026-12-03-editor-text-panels-qa-gate.md`.
 
 Because that pass produced a high-severity finding, AGENTS.md requires another,
-in a different failure family; that round is recorded in the same report
-directory.
+in a different failure family.
+
+**Round 2** read the fix itself — the least-reviewed code in any change — and
+**REJECTED** again, for one break that was real and red on HEAD rather than
+hypothetical: `tests/test_item_editor_project_link.py::test_sweep2_setting_a_tactic_does_not_discard_a_pending_project`
+drives `apply_weekly_tactic_selection` unbound against a hand-built stub, and
+the new `close_text_popouts()` call found no such attribute. The production
+code was right; the stub was stale, and the round-1 fix was verified against a
+test scope that did not include the file. Fixed by binding the real method onto
+that stub, as with the batch's four other stubs. The same pass confirmed both
+new call sites are safe — each runs while the editor is still alive, and in
+`apply_weekly_tactic_selection` the DB write already happened, so the pop-out's
+closing write cannot reach the row — and that all three `self.destroy()` sites
+are now guarded, with `WM_DELETE_WINDOW` bound to the fourth.
+
+Both rounds are recorded in
+`docs/unused-docs/changes/2026-12-03-editor-text-panels-qa-gate.md`.
 
 ## 10. Adjacent issues found, not fixed
 
