@@ -285,11 +285,29 @@ the same shape they had been chasing:
   Fixed with one `sync_text_popouts()` call; guarded by
   `TTP::test_tpom3_the_note_seed_reads_an_open_pop_out`.
 
-The lesson is the grep, not the reviewer: a tear-down route passed as a
-callback is invisible to a search for the call. Both fixes are
+**Round 4** read those two fixes and **APPROVED** them, and was asked
+explicitly to hunt a fifth tear-down site by resolving callables. It resolved
+every `command=` in `screens/`, concluded that no other class can hold a
+pop-out, and reported none. It was looking for a dialog destroying *itself*.
+
+**The fifth and sixth paths were found by hand**, in the one place neither
+search could reach: `SetParentDialog.select_parent` and `.clear_parent`
+(`item_editor_dialogs.py`) each did `self.parent_dialog.destroy()` — the editor
+torn down by *another object, from another module*. Set Parent is modal but
+leaves the editor alive behind it, so a pop-out can be open. Fixed with one
+`_reopen_parent_editor` helper replacing the two identical four-line blocks,
+because the duplication is how a third copy would come to miss the close
+again. Guarded by
+`TTP::test_tpom5_set_parent_reopening_the_editor_closes_its_pop_outs`, which
+drives both.
+
+The lesson is the search, not the reviewer: `self.destroy()` missed Cancel,
+`command=self.` missed `parent_dialog.destroy()`. What would have found all six
+in one pass is asking who can hold a reference to an editor, not what the
+editor calls on itself. That is `BACKLOG.md` TXP-A6. All three fixes are
 mutation-checked red.
 
-All three gate rounds are recorded in
+All four gate rounds are recorded in
 `docs/unused-docs/changes/2026-12-03-editor-text-panels-qa-gate.md`.
 
 ## 10. Adjacent issues found, not fixed
@@ -309,6 +327,9 @@ All three gate rounds are recorded in
   which turned a wiring mistake in this batch into three fields that silently
   did not reload. The tests caught it; in the app it would have looked like a
   reload the user's edits had legitimately blocked. One `BACKLOG.md` line.
+- **`SetParentDialog.select_parent` and `.clear_parent` had no test at all**
+  before this batch added one for the pop-out close. The parent_id they write,
+  and the editor they reopen, are still unasserted. One `BACKLOG.md` line.
 - **Cancel never fires `on_close_callback`**, so the list behind the editor is
   not refreshed when the user cancels, while the window-manager close does
   refresh it. Pre-existing, unchanged by `cancel_dialog`, and a behaviour

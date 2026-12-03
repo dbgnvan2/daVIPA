@@ -71,6 +71,13 @@ Spec: `docs/spec_2026-12-03_editor_text_panels.md`, §9.
   behaviour, which `docs/AGENT_UI_REGRESSION_POLICY.md` says needs approval.
   Decide which one is right rather than leaving two.
 
+- **TXP-A7 — `SetParentDialog.select_parent` and `.clear_parent` are otherwise
+  untested.** Low. The 2026-12-03 batch added the first test either has ever
+  had, and it asserts only that the editor's text pop-outs are closed before
+  the reopen. The `parent_id` each writes, and the editor they open in its
+  place, are unasserted — on a path that writes to the database and replaces a
+  window.
+
 - **TXP-A6 — a tear-down route passed as a callback is invisible to a grep for
   the call.** Medium, and process-shaped. Three `learning-qa` rounds verified
   "all three `self.destroy()` sites are guarded" by grepping
@@ -79,7 +86,11 @@ Spec: `docs/spec_2026-12-03_editor_text_panels.md`, §9.
   `command=self.<method>` in the 50+ screens. A check that resolves button
   commands — `grep -n "command=self\."` beside the behavioural grep, or a test
   that walks a dialog's buttons and asserts each command is a guarded method —
-  would make the claim true instead of plausible.
+  would make the claim true instead of plausible. Widened 2026-12-03: resolving
+  `command=` was itself not enough. `SetParentDialog` holds a reference to the
+  editor and calls `parent_dialog.destroy()` from another module, which neither
+  search reaches. The question that finds all six at once is *who can hold a
+  reference to an `ItemEditorDialog`*, not what the editor calls on itself.
 
 ## Follow-ups from the red-suite batch (filed 2026-11-18)
 

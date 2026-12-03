@@ -423,3 +423,166 @@ FINDINGS: none. This round's two commits are a five-line test diff and a
   green with the exact expected delta from round 2.
 
 VERDICT: APPROVED
+
+================================================================================
+ROUND 4
+================================================================================
+
+RANGE:     origin/main..HEAD
+Reproduce: git diff origin/main..HEAD
+
+COMMITS:   3 new since round 3 (plus the 10 already covered there)
+  88f8f00 fix: Cancel and the note seed were the fourth tear-down and read site
+  374f98d test: the Cancel path, its wiring, and the note seed
+  9cd9ae4 docs: gate round 3, the cold pass, and two more adjacent issues
+
+Context: a cold /code-review pass (required by AGENTS.md after round 1's HIGH
+finding) found two defects three learning-qa rounds missed, both the exact
+shape those rounds had been chasing: (1) `btn_cancel` held `command=self.destroy`
+-- the bound method, no parentheses, invisible to a `self.destroy()` grep --
+making it a fourth tear-down path with no `close_text_popouts()`; (2)
+`_build_note_seed_content` read the inline boxes without `sync_text_popouts()`,
+so a note on an *existing* item was seeded from the pre-pop-out string (masked
+on a new item, where `save_item_if_needed` reaches `build_item_from_form`,
+which syncs). This round reviews those two fixes as the least-reviewed code in
+the batch, since they were written last and fastest.
+
+APPLICABLE: P19 (producer/consumer contract drift -- this round narrowed to
+            "is there a fifth site the grep-based rounds would also have
+            missed, now that the search is for resolved callables, not
+            `self.destroy()` text"), P26 (fix commits introduce new bugs)
+
+CHECKED:
+  - 88f8f00's full diff (item_editor.py, item_editor_notes.py,
+    item_editor_text_panels.py) and 374f98d's full diff (the three new tests
+    plus _Holder's mixin change in test_note_seed_content.py)
+  - `cancel_dialog()` read against `on_dialog_close()` line by line: both call
+    `close_text_popouts()` then `self.destroy()`; `on_dialog_close` additionally
+    invokes `on_close_callback` (wrapped in try/except) between the two. The
+    only other paths that tear the dialog down -- `view_parent_item` and
+    `apply_weekly_tactic_selection` -- also call `close_text_popouts()` first
+    (from rounds 1-2) and neither fires `on_close_callback` either, so
+    `cancel_dialog` not routing through `on_dialog_close` makes it consistent
+    with the other two bypass paths, not an outlier among them. Nothing else
+    runs on any of the three non-`on_dialog_close` paths that `cancel_dialog`
+    is missing: no validation, no save, no notes-frame teardown -- `save_item_if_needed`
+    is never called from Cancel on any version of this code, before or after
+    the fix, so "leave without saving" is unchanged behaviour, only the
+    pop-out's own close/size-persist was ever at stake.
+  - `_build_note_seed_content`: `self.sync_text_popouts()` is the first
+    statement, before the two `try/except` reads of `description_text`/
+    `next_action_text`. `sync_text_popouts()` itself (unchanged by this commit
+    beyond its docstring) iterates `getattr(self, "text_popouts", {})`,
+    catches nothing but needs nothing caught -- `_write_inline_text` already
+    swallows `tk.TclError`/`ValueError` per round 1's finding -- and does not
+    raise on an object with no `text_popouts` at all (the bare-mixin `_Holder`
+    case). No ordering problem versus the two `try/except Exception` reads
+    that follow: syncing first means those reads see the synced value,
+    which is the fix's whole point, and sync running before either read (not
+    interleaved) rules out a partial-sync-then-stale-read race within this
+    single-threaded call.
+  - `save_item_if_needed` (item_editor_notes.py:69-113), traced for the create
+    vs. existing-item split the commit message asserts: an existing item
+    (`self.item_id` truthy) returns at line 90 after only a DB re-read guard,
+    never reaching `build_item_from_form` (which has synced since round 1); a
+    new item goes through `build_item_from_form` -> syncs. So before this fix,
+    an existing item's Create Note button was the one path that read the
+    inline boxes for real work without ever syncing -- consistent with the
+    commit's own account and not contradicted by anything else in the file.
+  - `create_note()` (the caller of `_build_note_seed_content`, read in full
+    just past the shown diff) does not itself call `sync_text_popouts` or
+    `save_item_if_needed` before building the seed on an existing item, so the
+    fix's placement inside `_build_note_seed_content` is the one call this
+    path has -- not redundant with an outer sync that would make the inner one
+    merely defensive.
+  - Fifth-site search (item b of the brief): resolved every button `command=`
+    across `src/getmoredone/screens/*.py` rather than grepping for
+    `self.destroy()` text, specifically to catch what a bare-method-reference
+    grep (the exact shape that hid Cancel for three rounds) would still miss.
+    `command=self.destroy` appears in calendar_dialog.py, item_editor_dialogs.py
+    (x2), item_editor_note_dialogs.py (x2), item_editor_project_dialog.py,
+    item_editor_weekly_tactic_dialog.py, plan_settings_dialog.py,
+    project_boards.py, vps_editors.py (x7), vps_segment_editor.py -- every one
+    of those is a *different* dialog class. `grep -n "class ItemEditorTextPanelsMixin\|ItemEditorTextPanelsMixin"`
+    across `src/getmoredone/screens/*.py` shows the mixin is composed into
+    exactly one class, `ItemEditorDialog` itself (item_editor.py:73-75); none
+    of the other dialog classes above declare `text_popouts`, inherit the
+    mixin, or construct a `TextPopoutWindow` (confirmed separately: `grep -rl
+    "TextPopoutWindow("` over `src/getmoredone/screens/*.py` returns only
+    `item_editor_text_panels.py`, which defines/uses it, and `text_popout.py`
+    itself). A `self.destroy` reference in any of those other classes cannot
+    orphan a pop-out because none of them can ever have one open. No fifth
+    site exists among resolved callables; the search also re-confirmed the
+    `self.destroy()` call-site count inside `item_editor.py` itself is
+    unchanged at 4 textual occurrences (2 in `cancel_dialog`'s own docstring
+    prose, plus the real calls in `cancel_dialog`, `on_dialog_close`,
+    `view_parent_item`, `apply_weekly_tactic_selection` -- same four
+    production call sites as round 3, with `close_text_popouts()` immediately
+    before each).
+  - `self.protocol("WM_DELETE_WINDOW", self.on_dialog_close)` (item_editor.py:178)
+    is unchanged -- the window manager's own close path still routes through
+    the guarded method, not Cancel's bypass, so it is not a second instance of
+    "callback reference the grep would miss."
+  - Re-ran the five-method x stub-file matrix from round 3 against this
+    round's one touched stub (`test_note_seed_content.py::_Holder`): it now
+    carries `ItemEditorTextPanelsMixin` for real (not a no-op), matching the
+    batch's established pattern of binding real methods onto test doubles
+    rather than widening a no-op; `_Holder` has no `text_popouts` attribute
+    set up anywhere, which is exactly the `getattr(..., {})` default path, so
+    the existing `test_seed_includes_description_and_next_action` test (which
+    does not open a pop-out) still exercises `sync_text_popouts` against an
+    empty-dict default and passed unchanged.
+  - Test run (this machine, `taskpolicy -b`, `GETMOREDONE_NO_MAPPED_WINDOWS=1`,
+    `./venv/bin/python -m pytest --timeout=240`):
+    tests/test_item_editor_text_panels.py tests/test_item_editor.py
+    tests/test_item_editor_missing_row.py tests/test_item_editor_project_link.py
+    tests/test_item_editor_weekly_tactic_ui.py tests/test_note_seed_content.py
+    tests/test_ui_presence.py tests/test_ci_contract.py tests/test_docs_sync_rule.py
+    -> 230 passed, 1 skipped (display-only CI check), 64.07s. 19 more than
+    round 3's 211: the two new TPO-M5 tests (behavioural Cancel-closes-pop-out,
+    and the wiring assertion on `btn_cancel.cget("command")`), the new
+    TPO-M3 note-seed test, `test_note_seed_content.py`'s own suite now
+    exercising the real mixin, and `tests/test_docs_sync_rule.py` added to
+    this round's scope since 9cd9ae4 touched docs in the same batch.
+  - Did not re-execute a mutation check on the live tree this round: this
+    skill is read-only (no edits, no stash, no temp-write in the repo), so the
+    "delete the fix line and confirm red" technique rounds 1-3 used on
+    `src/` is not available to me here without violating that constraint.
+    Substituted static verification instead: `test_tpom5_the_cancel_button_is_wired_to_the_path_that_closes_pop_outs`
+    asserts `dialog.btn_cancel.cget("command") == dialog.cancel_dialog` by
+    identity against the bound method, which cannot pass if the button were
+    re-wired to `self.destroy` (a different bound method object) -- this is
+    the same shape the commit message says a behavioural test alone cannot
+    catch, and it is why the commit added a second, wiring-only test rather
+    than relying on the behavioural one. Flagging this as a methodology gap
+    for next round rather than a finding against the diff: a future round with
+    write access to a scratch copy (not this checkout) could still run the
+    actual mutation.
+
+NOT COVERED: everything named NOT COVERED in rounds 1-3 (logic correctness
+  beyond data-loss/staleness, concurrency, authz, injection, performance,
+  dependency risk, API compatibility, architecture, test quality beyond
+  whether a test can fail); the divider drag math and timer-reload race
+  (unchanged, not re-read this round); the pre-existing window-manager-cascade
+  gap named as scope in round 2's Finding 3 (still unfixed, still out of this
+  diff); TXP-A5, the filed-but-not-built question of whether Cancel *should*
+  fire `on_close_callback` -- out of scope for a correctness gate on the fix as
+  written, which explicitly chose not to. This round did not independently
+  re-verify the mutation-red claims rounds 1-3 made on their own fixes, only
+  this round's two new commits, for the reason given above (no write access
+  under this skill's constraint).
+
+FINDINGS: none. `cancel_dialog` is correct and complete against the three
+  sibling destroy paths (same close-then-destroy shape, consistently missing
+  only the callback none of the three bypass paths fire); the note-seed sync
+  introduces no ordering or exception problem on the Create Note path (sync
+  runs once, first, before either read, and raises nothing the reads don't
+  already guard against). The fifth-site search in item (b), done by
+  resolving every dialog class's `command=` callable against which classes
+  actually carry `text_popouts`/`ItemEditorTextPanelsMixin`, rather than
+  grepping call text, found no further site: every other `command=self.destroy`
+  in the codebase belongs to a dialog class that can never have a pop-out
+  open. The full scoped suite is green with the exact expected delta from
+  round 3 (211 -> 230, all new tests accounted for by name).
+
+VERDICT: APPROVED
