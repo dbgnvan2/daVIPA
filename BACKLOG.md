@@ -23,6 +23,45 @@ One batch at a time in this checkout (`CLAUDE.md`). What is here is open work:
 adjacent issues from recent batches, screen reports, the carried-forward
 features, and the long-standing bugs, requests and user stories at the end.
 
+## Follow-ups from the editor text panels batch (filed 2026-12-03)
+
+Spec: `docs/spec_2026-12-03_editor_text_panels.md`, §9.
+
+- **TXP-A1 — every editor test still flashes a mapped window, and takes macOS
+  keyboard focus with it.** Medium, and the one a person feels: the editor's
+  `_finalize_dialog_window` calls `deiconify`, conftest re-withdraws it
+  immediately, and the map in between activates the test process — once per
+  dialog built. `tests/test_item_editor_text_panels.py` fixes it for itself
+  with a two-line autouse fixture that skips that step (no test there reads a
+  pixel) plus `test_these_tests_never_map_a_window` as the guard; it also
+  halved that file's runtime. The same two lines belong in
+  `test_item_editor_sash.py` (which does read pixels, so only its non-geometry
+  tests), `test_ui_presence.py`, `test_item_editor_layout.py` and the other
+  dialog-building files. Not done here: it is a change to files this batch did
+  not otherwise touch (one hop).
+
+- **TXP-A2 — `_reload_editable_notes` catches `AttributeError` around its whole
+  body.** Medium. A wiring mistake in this batch — two methods the stub did not
+  have — became three fields that silently did not reload, and read exactly
+  like a reload the user's own edits had legitimately blocked (P6: a failure
+  that reports as ordinary behaviour). The tests caught it; nothing in the app
+  would. Narrow the catch to the Tk teardown it is there for, or log what it
+  swallowed.
+
+- **TXP-A3 — the editor's column sash neither persists nor uses
+  `SplitPanel`.** Low. `right_pane_width` is set to 350 on every open, so the
+  editor now has two dividers with different memories: the new text divider
+  remembers where it was left and the column one does not. `SplitPanel` exists
+  for this job and holds the clamp and the persistence the editor's copy lacks;
+  `project_boards.py` holds a third copy. Same shape as `UPD-M1`.
+
+- **TXP-A4 — two pop-out contracts in one app.** Low, documentation-shaped.
+  `NextActionWindow` (the timer's) calls `update_action_item` itself;
+  `TextPopoutWindow` (the editor's) writes nothing and mirrors into the inline
+  box, because the editor may hold an item with no row yet. Both are right
+  where they are. Worth a line somewhere a reader will find before copying the
+  wrong one.
+
 ## Follow-ups from the red-suite batch (filed 2026-11-18)
 
 - **TST-A1 — a test behind `mapped_windows` is only ever run by CI, and CI is

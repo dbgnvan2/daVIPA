@@ -1245,6 +1245,16 @@ Main fields:
   title now lives in, and saves from, this one box.)
 - **Description** — What: Longer notes. Why: Store context or details.
 - **Next Action** — What: Short, action-focused notes, often one per line. Why: Break a task into next steps.
+- **Resizing the two boxes** — What: Drag the thin grey bar between Description and
+  Next Action to give one of them more of the height they share; the editor remembers
+  where you left it. Making the editor window taller still grows both. Why: A
+  three-paragraph Description and a one-line Next Action do not want the same slot.
+- **Pop Out** — What: The button on the Description and Next Action labels opens that
+  one field in its own resizable window. Edits there appear in the editor as you type,
+  and the box in the editor is greyed while the window is open so there is only ever
+  one copy to edit. Why: Read and write a long field without squinting at a small box.
+  Nothing is written to the database until you Save in the editor, as usual — closing
+  the pop-out is not a save.
 - **Deliverable** — What: The crisp "done = ..." for this item, in one line. A checkable
   artifact, not a time-box: *"Draft section 2's opening paragraph"*, never *"work on the
   report for 25 min"*. Why: It is what the Timer's reward protocol is contingent on. If

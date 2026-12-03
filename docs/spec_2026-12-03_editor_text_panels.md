@@ -1,6 +1,6 @@
 # Description and Next Action: resizable, and poppable out
 
-**Date:** 2026-12-03 **Status:** planned
+**Date:** 2026-12-03 **Status:** built
 **Prefixes:** `TBR` (text box resize), `TPO` (text pop-out)
 
 ## 1. Why
@@ -192,7 +192,30 @@ window), and they land in one commit with their tests.
 6. Start a timer from the editor, write notes in the timer, let the editor
    reload: an open pop-out shows the reloaded text.
 
-## 8. Adjacent issues found, not fixed
+## 8. What the build changed about this plan
+
+Three things the plan could not know, each measured while building:
+
+- **`CTkTextbox.cget("state")` raises `ValueError`**, so "is this box read-only"
+  is read from the pop-out registry instead of from the widget. Asking the
+  widget would have reported every box editable and lifted nothing, and an
+  insert into a disabled Tk text widget is dropped **silently** -- no
+  exception, no text. `_write_inline_text` carries both measurements.
+- **A keystroke cannot be driven in these tests.** Tk does not deliver a
+  keyboard event to a withdrawn window, and `CTkTextbox.bind` forwards to the
+  inner `tkinter.Text`, so neither the wrapper nor the inner widget fires from
+  `event_generate` off screen. The mirror is tested by calling the handler,
+  plus an assertion that `<KeyRelease>` and `<<Paste>>` are bound to it;
+  real typing is step 4 of the checklist above.
+- **The editor's construction maps its window** (`_finalize_dialog_window`
+  calls `deiconify`; conftest withdraws it again straight after). Invisible,
+  but on macOS the map activates the test process and takes keyboard focus
+  from whoever is at the machine, once per dialog. This file builds one per
+  test, so it skips that step and keeps the layout pass, with
+  `test_these_tests_never_map_a_window` as the guard. It also halved the
+  file's runtime.
+
+## 9. Adjacent issues found, not fixed
 
 - **The editor's column sash is not persisted** (`right_pane_width`, set to
   350 on every open) while the new vertical split will be. Two dividers in one
@@ -202,7 +225,15 @@ window), and they land in one commit with their tests.
   lacks. `project_boards.py` holds a third copy. Already the shape of the
   `UPD-M1` adjacent issue; one `BACKLOG.md` line.
 - **`NextActionWindow` (the timer's pop-out) writes to the database itself**,
-  where this batch's pop-out will not. After this batch the app has two
-  pop-out contracts; the timer's is right for the timer (its item always has a
-  row) but the difference is worth a line so the next person does not copy the
-  wrong one.
+  where this batch's pop-out does not. The app now has two pop-out contracts;
+  the timer's is right for the timer (its item always has a row) but the
+  difference is worth a line so the next person does not copy the wrong one.
+- **`_reload_editable_notes` catches `AttributeError` around its whole body**,
+  which turned a wiring mistake in this batch into three fields that silently
+  did not reload. The tests caught it; in the app it would have looked like a
+  reload the user's edits had legitimately blocked. One `BACKLOG.md` line.
+- **Every editor test in the suite flashes a mapped window** for as long as
+  conftest takes to re-withdraw it, and takes macOS keyboard focus with it.
+  Fixed inside this batch's own test file only; the same two lines would fix
+  it for `test_item_editor_sash.py`, `test_ui_presence.py` and the rest.
+  One `BACKLOG.md` line.
