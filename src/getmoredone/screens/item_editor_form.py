@@ -37,6 +37,13 @@ class ItemEditorFormMixin:
         if item is None:
             item = ActionItem(who="", title="")
 
+        # TPO-M3 — the pop-out windows write nothing to the database; they
+        # mirror into the inline boxes this builder reads, and this is the
+        # point where a change their keystroke bindings missed has to be in
+        # them. Both save paths come through here, so one call covers both.
+        # Spec: docs/spec_2026-12-03_editor_text_panels.md#3-tpo--either-field-in-its-own-window
+        self.sync_text_popouts()
+
         item.who = self.who_var.get().strip()
         item.contact_id = self.selected_contact_id
         item.title = self.title_entry.get().strip()

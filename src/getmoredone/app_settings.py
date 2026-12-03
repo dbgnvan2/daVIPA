@@ -109,6 +109,20 @@ class AppSettings:
     next_action_window_x: Optional[int] = None
     next_action_window_y: Optional[int] = None
 
+    # TPO-M6 — the Item Editor's Description / Next Action pop-out. Size only:
+    # it opens centred on the editor it belongs to, so a stored position would
+    # put it anywhere but there (unlike next_action_window above, which floats
+    # beside a timer that is itself placed from settings).
+    # Spec: docs/spec_2026-12-03_editor_text_panels.md#3-tpo--either-field-in-its-own-window
+    item_editor_popout_width: int = 720
+    item_editor_popout_height: int = 600
+
+    # TBR-M4 — where the divider between the editor's Description and Next
+    # Action boxes was left, as the Description box's share of the two.
+    # Validated by screens/text_split.clamp_text_ratio on read, not here.
+    # Spec: docs/spec_2026-12-03_editor_text_panels.md#2-tbr--the-two-boxes-are-re-sizable-against-each-other
+    item_editor_text_split_ratio: float = 0.5
+
     # Audio settings
     enable_break_sounds: bool = True
     break_start_sound: Optional[str] = None  # Path to WAV file for break start

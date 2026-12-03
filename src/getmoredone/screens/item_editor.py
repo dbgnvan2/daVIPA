@@ -28,6 +28,8 @@ from ..theme import button_style, combo_box_style, semantic_colors, status_text_
 from .item_editor_contacts import ItemEditorContactsMixin
 from .item_editor_form import ItemEditorFormMixin
 from .item_editor_notes import ItemEditorNotesMixin
+from .item_editor_text_panels import ItemEditorTextPanelsMixin
+from .text_split import MIN_TEXT_HEIGHT
 from .item_editor_dialogs import (
     CreateNoteDialog,
     DeleteChildrenWarningDialog,
@@ -70,7 +72,8 @@ def _get_weekly_debug_logger() -> logging.Logger:
 
 class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
                        ItemEditorContactsMixin, ItemEditorFormMixin,
-                       ItemEditorNotesMixin, ctk.CTkToplevel):
+                       ItemEditorNotesMixin, ItemEditorTextPanelsMixin,
+                       ctk.CTkToplevel):
     """Dialog for creating/editing action items."""
 
     def __init__(self, parent, db_manager: 'DatabaseManager', item_id: Optional[str] = None,
@@ -142,6 +145,10 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         # Width of the right-hand (metadata/tabs) column; adjusted by dragging
         # the sash between the two columns.
         self.right_pane_width = 350
+
+        # TBR/TPO — the divider's ratio and the pop-out registry, before the
+        # left column that reads them is built.
+        self.init_text_panels()
 
         # Create form
         self.create_form()
@@ -357,21 +364,36 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             self.view_parent_button.pack(side="left", padx=(8, 0))
             row_l += 1
 
-        # Description
-        ctk.CTkLabel(left_col, text="Description:").grid(row=row_l, column=0, sticky="nw", padx=10, pady=(5, 0))
+        # Description and Next Action — each with a Pop Out button on its
+        # label row (TPO-M1), and a draggable divider between them that
+        # re-splits the height they share (TBR-M1). The requested height is
+        # MIN_TEXT_HEIGHT rather than 100 so that nearly all of the column's
+        # spare height is distributed by the two rows' weights, which is what
+        # makes the divider's ratio the split seen on screen (TBR-M2).
+        # Spec:  docs/spec_2026-12-03_editor_text_panels.md
+        # Tests: tests/test_item_editor_text_panels.py
+        self.create_text_field_header(left_col, row_l, "description")
         row_l += 1
-        left_col.grid_rowconfigure(row_l, weight=1) # Make Description row expand
-        self.description_text = ctk.CTkTextbox(left_col, height=100)
-        self.description_text.grid(row=row_l, column=0, columnspan=2, sticky="nsew", padx=10, pady=(0, 10))
+        self.description_text = ctk.CTkTextbox(left_col, height=MIN_TEXT_HEIGHT,
+                                               wrap="word")
+        self.description_text.grid(row=row_l, column=0, columnspan=2,
+                                   sticky="nsew", padx=10, pady=(0, 2))
+        self.register_text_row("description", row_l)
         row_l += 1
 
-        # Next Action
-        ctk.CTkLabel(left_col, text="Next Action:").grid(row=row_l, column=0, sticky="nw", padx=10, pady=(5, 0))
+        self.create_text_split_handle(left_col, row_l)
         row_l += 1
-        left_col.grid_rowconfigure(row_l, weight=1) # Make Next Action row expand
-        self.next_action_text = ctk.CTkTextbox(left_col, height=100)
-        self.next_action_text.grid(row=row_l, column=0, columnspan=2, sticky="nsew", padx=10, pady=(0, 10))
+
+        self.create_text_field_header(left_col, row_l, "next_action")
         row_l += 1
+        self.next_action_text = ctk.CTkTextbox(left_col, height=MIN_TEXT_HEIGHT,
+                                               wrap="word")
+        self.next_action_text.grid(row=row_l, column=0, columnspan=2,
+                                   sticky="nsew", padx=10, pady=(0, 10))
+        self.register_text_row("next_action", row_l)
+        row_l += 1
+
+        self.apply_text_split()
 
         # RP-4.1 — Deliverable: the crisp "done = ..." for this item. A single
         # line on purpose; the moment it needs a paragraph it has stopped being
@@ -1471,6 +1493,11 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
 
         Tests: tests/test_reward_protocol_timer.py::test_rp41_editor_picks_up_a_deliverable_written_by_the_timer
         """
+        # TPO-M3 — the snapshot and the comparison after the timer closes both
+        # read the inline boxes, so an open pop-out's text has to be in them
+        # first or an edit made here would read as "untouched" and be reloaded
+        # over.
+        self.sync_text_popouts()
         return {
             "description": self.description_text.get("1.0", "end").strip(),
             "next_action": self.next_action_text.get("1.0", "end").strip(),
@@ -1521,14 +1548,17 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         try:
             # A field is safe to reload only if the user hasn't changed it here
             # since the timer opened (current value still equals the snapshot).
+            # TPO-M5 — ``_write_inline_text`` lifts the read-only state a
+            # popped-out field's box is in, and ``refresh_text_popout`` puts
+            # the reloaded text in the pop-out as well. Without the second
+            # call the pop-out would still hold the pre-reload text and write
+            # it back over the reload on its next keystroke.
             if current["description"] == snap.get("description"):
-                self.description_text.delete("1.0", "end")
-                if fresh.description:
-                    self.description_text.insert("1.0", fresh.description)
+                self._write_inline_text("description", fresh.description or "")
+                self.refresh_text_popout("description", fresh.description or "")
             if current["next_action"] == snap.get("next_action"):
-                self.next_action_text.delete("1.0", "end")
-                if fresh.next_action:
-                    self.next_action_text.insert("1.0", fresh.next_action)
+                self._write_inline_text("next_action", fresh.next_action or "")
+                self.refresh_text_popout("next_action", fresh.next_action or "")
             if current["deliverable"] == snap.get("deliverable"):
                 self.deliverable_entry.delete(0, "end")
                 if fresh.deliverable:
@@ -1732,6 +1762,9 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
 
     def on_dialog_close(self):
         """Handle dialog close event - call callback and destroy."""
+        # TPO-M5 — a pop-out writes its text back as it closes, so it is closed
+        # before this window goes rather than destroyed with it.
+        self.close_text_popouts()
         if self.on_close_callback:
             try:
                 self.on_close_callback()
@@ -1751,7 +1784,8 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         if not self.item_id:
             return
 
-        # Get the Next Action text
+        # Get the Next Action text — from an open pop-out first (TPO-M3).
+        self.sync_text_popouts()
         next_action_text = self.next_action_text.get("1.0", "end-1c").strip()
 
         if not next_action_text:
