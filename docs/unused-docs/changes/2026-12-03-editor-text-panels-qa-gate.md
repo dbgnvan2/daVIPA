@@ -586,3 +586,148 @@ FINDINGS: none. `cancel_dialog` is correct and complete against the three
   round 3 (211 -> 230, all new tests accounted for by name).
 
 VERDICT: APPROVED
+
+---
+
+## ROUND 5
+
+RANGE:     origin/main...HEAD  (git diff origin/main..HEAD)
+COMMITS:   3 — 510f38e docs: gate round 4, the fifth and sixth tear-down paths;
+           31b83e9 test: Set Parent's two reopen paths close an open pop-out;
+           b9ffcd7 fix: Set Parent reopening the editor closes its pop-outs too
+APPLICABLE: P5 (harden the class not the instance -- the stated motive for the
+  dedup into `_reopen_parent_editor`), P19 (producer/consumer drift between the
+  real `SetParentDialog.__init__` and the test's `SimpleNamespace` stand-in),
+  P26 (a fix commit is itself the least-reviewed code in the batch)
+CHECKED:   b9ffcd7 and 31b83e9 in full diff form; the post-fix body of
+  `select_parent`, `clear_parent`, `_reopen_parent_editor`
+  (item_editor_dialogs.py:522-595) against the pre-fix duplicated blocks;
+  `SetParentDialog.__init__` (item_editor_dialogs.py:348-355) against the
+  test's `SimpleNamespace` attributes; every non-test construction site and
+  every `self.<attr> = parent` assignment under src/getmoredone/screens for a
+  seventh reference-holder (`ItemEditorDialog(`, `ShowRelatedDialog(`,
+  `self\.\w+\s*=\s*parent\b`, `\.master\.destroy\(\)|parent_dialog\.destroy|editor\.destroy\(\)`);
+  `raise_over_a_stuck_timer` (timer_window_dialogs.py:182-198) for what it does
+  with the `editor` local timer_window.py:1613 passes it; the scoped suite run
+  below.
+NOT COVERED: logic correctness beyond this diff's own scope, concurrency,
+  authz, injection, performance, dependency risk, API compatibility,
+  architecture, test quality beyond the one new test's faithfulness, and (per
+  round 4's note, still true) whether `select_parent`/`clear_parent` should
+  fire `on_close_callback` before reopening -- BACKLOG TXP-A7 already flags
+  that the new test leaves these two methods' *writes* unasserted.
+
+(a) b9ffcd7 — behaviour beyond adding the close:
+No. Comparing the removed duplicated blocks to the new helper line by line:
+  - Ordering is unchanged: `self.destroy()` (SetParentDialog tearing itself
+    down) still runs before the parent editor is touched, in both
+    `select_parent` and `clear_parent`, exactly as before.
+  - The master passed to the replacement `ItemEditorDialog` is unchanged in
+    effect. The old code read `self.parent_dialog.master` *after* calling
+    `self.parent_dialog.destroy()`; the new helper reads `editor.master` into
+    a local *before* calling `editor.destroy()`. Both rely on the same fact
+    this repo already documents (timer_window.py:1599-1601): destroying a Tk
+    window does not clear the Python attributes on the instance, so `.master`
+    resolves identically either side of `destroy()`. The reordering changes
+    nothing observable; it reads as making that reliance explicit rather than
+    silent.
+  - `self.destroy()` of the SetParentDialog itself is untouched — same call,
+    same position, in both methods.
+  - Exception behaviour is unchanged: no try/except existed before or after;
+    `close_text_popouts()` is the only new call, and nothing added guards or
+    swallows its exceptions differently than the surrounding code already did
+    not.
+  - The two removed `from .item_editor import ItemEditorDialog` local imports
+    are genuinely redundant after dedup — the helper carries the one import
+    both call sites now share — not a behaviour change, an import-location
+    change.
+The only behavioural addition is the stated one: `editor.close_text_popouts()`
+before `editor.destroy()`.
+
+(b) 31b83e9 — stub faithfulness:
+Faithful. `SetParentDialog.__init__` (item_editor_dialogs.py:348-355) sets six
+attributes: `db_manager`, `current_item_id`, `current_item_title`,
+`parent_dialog`, `vps_manager`, `on_close_callback`. The stub supplies five of
+these — `parent_dialog`, `db_manager`, `current_item_id`, `vps_manager`,
+`on_close_callback` — plus a no-op `destroy` lambda (standing in for
+`SetParentDialog.destroy`, inherited from `CTkToplevel`, which the test
+correctly avoids invoking since driving a real one would hit `grab_set` on a
+withdrawn window) and a `_reopen_parent_editor` bound to the real
+implementation. `current_item_title` is the one `__init__` attribute the stub
+omits, and that is correct rather than a gap: neither `select_parent`,
+`clear_parent`, nor `_reopen_parent_editor` reads `self.current_item_title`
+anywhere in the current source (checked by reading all three methods in
+full, item_editor_dialogs.py:522-595) — it exists only for the dialog's own
+title bar, set once in `__init__` and never read again. Round 2's finding was
+a stub that had gone stale against a changed `__init__`; this stub was written
+against the current `__init__` and claims only the attributes the methods
+under test actually touch, verified by reading those methods rather than by
+assuming the attribute list. The mutation check stated in the commit message
+(dropping `close_text_popouts()` from the helper turns the test red) is
+consistent with what the test asserts — I did not independently re-run that
+mutation since the no-edit constraint forbids a repo mutation, but the logic
+is sound: `popout._closed` is the test's only assertion and nothing else in
+`_reopen_parent_editor` would set it.
+
+(c) The one-pass question, verified by resolving references rather than
+grepping for destroy calls:
+Confirmed, no seventh site. Three independent checks:
+  1. Every `self.<attr> = parent` assignment under src/getmoredone/screens
+     is exactly three: `item_editor_note_dialogs.py:73` and `:250`
+     (`self.parent_window = parent`, in two note-related dialog classes) and
+     `item_editor_dialogs.py:353` (`self.parent_dialog = parent`, now fixed).
+     The two `parent_window` holders are read in exactly two places each
+     (`item_editor_note_dialogs.py:214-215`, `:501-502`), both
+     `hasattr(self.parent_window, 'load_notes')` / `.load_notes()` — neither
+     ever calls `.destroy()` on it.
+  2. Grepping `\.master\.destroy\(\)|parent_dialog\.destroy|editor\.destroy\(\)`
+     across src/getmoredone/screens returns exactly one hit, and it is the new
+     helper itself (`item_editor_dialogs.py:568`, `editor.destroy()` inside
+     `_reopen_parent_editor`). No other code path destroys a `.master`, a
+     `parent_dialog`, or a local named `editor`.
+  3. `ShowRelatedDialog` (item_editor_dialogs.py:72, constructed with the
+     editor as `parent` at item_editor.py:1886) is a second Toplevel whose
+     `self.master` *is* an `ItemEditorDialog`, worth checking precisely
+     because it looks like the same shape as `SetParentDialog`. It is not:
+     `ShowRelatedDialog.edit_item` (item_editor_dialogs.py:310-318) does
+     `self.destroy()` (itself) then opens a *new* `ItemEditorDialog(self.master, ...)`
+     — it never calls `self.master.destroy()`, so it never tears down the
+     editor behind it. It is read-only toward its parent; it does not hold a
+     reference it destroys.
+  4. `timer_window.py:1613`'s local `editor = ItemEditorDialog(...)` is passed
+     only to `raise_over_a_stuck_timer(editor, self)`
+     (timer_window_dialogs.py:182-198), which calls `window.lift()` and
+     `window.focus_force()` and nothing else — it is never stored on any
+     object, so there is no later path through which it could be destroyed by
+     something other than its own UI.
+No seventh site exists. `SetParentDialog.parent_dialog` was the only
+non-local, non-self reference to a live `ItemEditorDialog` held anywhere
+outside the class itself, and it is the one b9ffcd7 fixed.
+
+(d) Scoped suite, repo's mandatory local form:
+  GETMOREDONE_NO_MAPPED_WINDOWS=1 taskpolicy -b ./venv/bin/python -m pytest \
+    tests/test_item_editor_text_panels.py tests/test_item_editor.py \
+    tests/test_ci_contract.py tests/test_docs_sync_rule.py \
+    tests/test_traceability_refs.py tests/test_repo_hygiene.py -q --timeout=300
+  195 passed, 1 skipped in 55.59s. The one skip is
+  `tests/test_ci_contract.py:379`, stated in its own output as "only
+  meaningful on CI, where a display must be provided" — a pre-existing,
+  environment-gated skip, not new. `tests/test_item_editor_dialogs.py` does
+  not exist, as flagged; `SetParentDialog`'s tests live in
+  `tests/test_item_editor_text_panels.py`, which is included above. Full
+  suite was not run.
+
+FINDINGS: none. b9ffcd7 is a pure refactor-plus-one-line-addition against the
+  two blocks it replaced — no ordering, master-resolution, self-teardown, or
+  exception-handling change beyond the stated `close_text_popouts()` call.
+  31b83e9's stub carries every attribute the two methods and the helper
+  actually read and correctly omits the one `__init__` attribute
+  (`current_item_title`) that none of them touch. The reference-holder
+  question in (c) closes the search round 4 left open: `SetParentDialog` was
+  the only external holder of a live `ItemEditorDialog`, `ShowRelatedDialog`
+  looks structurally identical but never destroys what it holds, and the
+  timer's `editor` local is never stored. Six tear-down paths found across
+  rounds 3-5 (four self-destroy, two external-destroy) now all close their
+  pop-outs through one of two helpers.
+
+VERDICT: APPROVED
