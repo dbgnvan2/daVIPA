@@ -461,7 +461,7 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         s_frame.grid_columnconfigure((0, 1), weight=1)
 
         row_s = 0
-        self.btn_cancel = ctk.CTkButton(s_frame, text="Cancel", command=self.destroy, **button_style("secondary"))
+        self.btn_cancel = ctk.CTkButton(s_frame, text="Cancel", command=self.cancel_dialog, **button_style("secondary"))
 
         # Always available secondary
         if not self.item_id:
@@ -1759,6 +1759,26 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
 
         # Final update to apply positioning
         self.update_idletasks()
+
+    def cancel_dialog(self):
+        """Leave without saving (TPO-M5).
+
+        Cancel was wired straight to ``self.destroy``, which made it a fourth
+        tear-down path -- and the one the pre-push gate missed, because a
+        button command is ``self.destroy`` without parentheses and the sweep
+        grepped for the call. An open pop-out was therefore taken by Tk's
+        cascade with its close handler unrun, so the size the user had just
+        dragged it to was never written back (TPO-M6).
+
+        Deliberately not routed through ``on_dialog_close``: that would also
+        fire ``on_close_callback``, which Cancel has never done, and the
+        editor's existing controls are a contract.
+
+        Spec:  docs/spec_2026-12-03_editor_text_panels.md#3-tpo--either-field-in-its-own-window
+        Tests: tests/test_item_editor_text_panels.py::test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs
+        """
+        self.close_text_popouts()
+        self.destroy()
 
     def on_dialog_close(self):
         """Handle dialog close event - call callback and destroy."""

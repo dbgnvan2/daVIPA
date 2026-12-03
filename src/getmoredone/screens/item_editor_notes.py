@@ -123,7 +123,19 @@ class ItemEditorNotesMixin:
 
         Reads the live form fields (not the last-saved item) so the note
         captures whatever the user currently has on screen.
+
+        TPO-M3 — "on screen" includes a field the user has popped out into its
+        own window, whose inline box is a read-only mirror until something
+        syncs it. Without this call the seed was built from the pre-pop-out
+        string: for an existing item nothing else on the Create Note path
+        syncs, because ``save_item_if_needed`` returns early on an item that
+        already has a row and never reaches ``build_item_from_form``.
+
+        Spec:  docs/spec_2026-12-03_editor_text_panels.md#3-tpo--either-field-in-its-own-window
+        Tests: tests/test_item_editor_text_panels.py::test_tpom3_the_note_seed_reads_an_open_pop_out
         """
+        self.sync_text_popouts()
+
         sections = []
         try:
             description = self.description_text.get("1.0", "end").strip()

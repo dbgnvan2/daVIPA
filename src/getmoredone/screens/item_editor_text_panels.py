@@ -239,9 +239,11 @@ class ItemEditorTextPanelsMixin:
     def sync_text_popouts(self) -> None:
         """Pull every open pop-out's text into its inline box.
 
-        Called by the three places that read the inline text for real work --
-        the form builder, Add Subtasks, and the timer-reload snapshot -- so a
-        change no keystroke event reported still reaches the save.
+        Called by the four places that read the inline text for real work --
+        the form builder, Add Subtasks, the timer-reload snapshot, and the
+        Obsidian note seed -- so a change no keystroke event reported still
+        reaches the save. The note seed was the one this batch first missed:
+        a read site is a read site whether or not it writes to the database.
         """
         for field, popout in list(getattr(self, "text_popouts", {}).items()):
             if not self._popout_alive(popout):
