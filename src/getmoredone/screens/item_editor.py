@@ -1790,10 +1790,15 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         The guard cannot be allowed to stop the window coming down. A
         ``destroy`` that raises leaves a dead editor on screen and, during app
         shutdown, a half-torn-down widget tree; losing a pop-out's size is the
-        lesser failure by a wide margin, so the call is wrapped. The two
-        exceptions it can realistically raise are a Tk error from a widget
-        already gone and an ``AttributeError`` from an editor whose
-        ``__init__`` did not reach ``init_text_panels``.
+        lesser failure by a wide margin, so the call is wrapped. Neither
+        exception is reachable today, and both are named rather than caught
+        bare so that is checkable: an editor whose ``__init__`` stopped before
+        ``init_text_panels`` iterates nothing, because
+        ``close_text_popouts`` reads ``text_popouts`` through ``getattr`` with
+        a default, and a dead window is already handled by ``_popout_alive``.
+        What the pair covers is the next change to either -- a pop-out stand-in
+        without ``winfo_exists``, or a ``text_popouts`` read that stops being
+        defensive.
         """
         try:
             self.close_text_popouts()
@@ -1802,7 +1807,15 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         super().destroy()
 
     def on_dialog_close(self):
-        """Handle dialog close event - call callback and destroy."""
+        """Handle dialog close event - call callback and destroy.
+
+        The callback runs *before* the pop-outs close, which ``destroy`` does.
+        It used to run after. Every caller re-reads the item from the database
+        to refresh the list behind this window, so the order does not matter --
+        but a callback that reads this editor's live widgets would see the
+        pre-sync inline text, and nothing here guards against one that
+        re-enters ``destroy``.
+        """
         if self.on_close_callback:
             try:
                 self.on_close_callback()

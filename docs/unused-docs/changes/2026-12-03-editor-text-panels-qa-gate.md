@@ -731,3 +731,231 @@ FINDINGS: none. b9ffcd7 is a pure refactor-plus-one-line-addition against the
   pop-outs through one of two helpers.
 
 VERDICT: APPROVED
+
+---
+
+## ROUND 6
+
+RANGE:     683f99b..HEAD
+Reproduce: git diff 683f99b...HEAD
+COMMITS:   3 — 1da1c94 refactor: one destroy() closes the editor's pop-outs,
+           not six call sites; 5eb8584 test: the tear-down guard polices one
+           method instead of six call sites; 0fb770f docs: record the choke
+           point that replaced the six tear-down calls
+CONTEXT:   Read rounds 1-5 in this file first; not re-reporting anything
+           already fixed there. This round's change: `ItemEditorDialog.destroy`
+           overrides `CTkToplevel.destroy`, calls
+           `self.close_text_popouts()` wrapped in
+           `try/except (tk.TclError, AttributeError): pass` then
+           `super().destroy()`. The five explicit call sites are gone;
+           `cancel_dialog` is deleted and the Cancel button is back to
+           `command=self.destroy` (now safe, because `destroy` itself is the
+           guarded method). `test_editor_teardown_routes.py` dropped from four
+           call-site-counting rules to three rules on the override itself, plus
+           a fourth rule banning direct `self.tk.call('destroy', ...)` anywhere
+           under `src/`.
+
+APPLICABLE: P5 (harden the class, not each instance/call site — this is
+            exactly that move, one level further than round 5's helper
+            function), P6 (trust a guard only after verifying what it actually
+            catches, not what its docstring claims), P19 (producer/consumer
+            drift — does moving the guard onto `destroy` change what callers
+            relying on `on_dialog_close`'s old ordering can assume)
+
+CHECKED:
+  - `ItemEditorDialog.destroy` (item_editor.py:1762-1802) read in full against
+    `close_text_popouts()` (item_editor_text_panels.py:261-268) and
+    `_popout_alive()` (same file, line 184)
+  - `ItemEditorDialog.__init__` (item_editor.py:79-151) read start to finish
+    for where it can raise before `init_text_panels()` at line 151
+  - `on_dialog_close`, `view_parent_item`,
+    `apply_weekly_tactic_selection` (item_editor.py:1804-1819, ~1976-1984) —
+    the three remaining `self.destroy()` call sites, now bare
+  - All `on_close_callback=` construction sites across `src/getmoredone/screens`
+    (all_items.py, hierarchical.py, weekly_items.py, completed.py,
+    item_editor_dialogs.py x2, timer_window.py) for what the callback actually
+    does
+  - `tests/test_editor_teardown_routes.py` full diff (both the deleted
+    call-site rules and the three new ones) and
+    `tests/test_item_editor_text_panels.py` full diff (the monkeypatch rework
+    of the TPO-M5 sync test, the new cascade test, the Cancel test now driving
+    `dialog.btn_cancel.cget("command")()` instead of asserting identity)
+  - Scoped suite (this machine, `taskpolicy -b`,
+    `GETMOREDONE_NO_MAPPED_WINDOWS=1`,
+    `./venv/bin/python -m pytest -p no:cacheprovider --timeout=180`):
+    tests/test_item_editor_text_panels.py tests/test_item_editor.py
+    tests/test_item_editor_missing_row.py tests/test_item_editor_project_link.py
+    tests/test_item_editor_weekly_tactic_ui.py tests/test_editor_teardown_routes.py
+    tests/test_ui_presence.py tests/test_ci_contract.py
+    -> all passed, 1 skipped (the same environment-gated display check named in
+    every prior round); no new windows mapped
+
+NOT COVERED: everything named NOT COVERED in rounds 1-5 (logic correctness
+  beyond the data-loss/staleness lens, concurrency, authz, injection,
+  performance, dependency risk, API compatibility, architecture, test quality
+  beyond whether a test can fail); the divider drag math and timer-reload race
+  (unchanged, not re-read this round); the pre-existing window-manager-cascade
+  gap (closed by this round's own change, see (a) below, so dropped from NOT
+  COVERED rather than carried forward); TXP-A7 (whether `select_parent`/
+  `clear_parent` should fire `on_close_callback`, unrelated to this diff).
+
+(a) try/except (tk.TclError, AttributeError) around close_text_popouts() —
+can it swallow a real defect?
+Narrow, and the docstring overstates what it catches. `close_text_popouts()`'s
+body is two lines: `for field, popout in list(getattr(self, "text_popouts",
+{}).items())`, then `self._popout_alive(popout)` / `popout.close()` /
+`self.text_popouts.pop(...)`. The `getattr(..., {})` default means a
+half-built editor with no `text_popouts` attribute at all iterates zero items
+and returns cleanly — it never reaches the `AttributeError` the docstring says
+it's there for (see (b)). The one AttributeError this except clause can
+realistically catch is `_popout_alive()` propagating one: it catches
+`tk.TclError` from `popout.winfo_exists()` but not `AttributeError`, so a
+pop-out object with no `winfo_exists` method (never happens for a real
+`TextPopoutWindow`, but is exactly the shape of a test double that implements
+only `set_text`/`current_text`/`close`/`_closed`) would raise AttributeError
+there, and `destroy()`'s except swallows it. Given the method's own small
+surface, there is very little live production code left for this except to
+mask: it is not a blanket "ignore destroy failures" handler, it is a two-line
+method whose only other failure mode is a stale/double-destroyed `Toplevel`
+raising TclError on `popout.winfo_exists()` or `popout.close()` — exactly the
+case the comment names, and the one genuinely defensive reason to have it.
+Any failure mid-loop (a typo introduced later, say) does not fully hide:
+assertion-style tests (`test_tpom5_every_path_...`) check each specific
+pop-out's `._closed` flag rather than "no exception raised", so a bug that
+stops the loop partway still turns a test red on the un-closed pop-out, even
+though the exception itself is swallowed. Confidence: high that the exception
+clause's reachable surface is narrow and its docstring's stated rationale (an
+editor whose `__init__` did not reach `init_text_panels`) does not actually
+need it — see (b). Low-severity finding: fix the docstring to name the real
+reason (a non-Tk popout object missing `winfo_exists`/`_popout_alive`'s own
+gap), not the one `getattr` already covers.
+
+(b) Can `__init__` raise before `init_text_panels`, leaving `destroy()` to run
+on a half-built editor?
+Yes, reachably, and it is handled correctly — not hypothetically dismissed.
+`super().__init__(parent)` at line 83 registers this object as a real Tk child
+widget of `parent` before anything else runs; `init_text_panels()` does not
+run until line 151. Between those two lines, `db_manager.get_action_item(item_id)`
+(line 126, when `item_id` is truthy) is a DB call with no try/except around it
+in `__init__` — if it raises, the exception propagates out of `__init__`,
+no caller ever gets a reference to this partially-built object, so no
+production code explicitly calls `.destroy()` on it. But the object is still a
+live, parented Tk widget at that point (registered at line 83), so if `parent`
+is torn down later (app shutdown, a parent editor's own `destroy()` cascading,
+exactly the mechanism this batch's own `destroy()` override relies on for the
+sixth tear-down route) Tk's `BaseWidget.destroy()` cascade reaches this
+half-built child's Python `destroy()` too. That calls
+`self.close_text_popouts()`, which reads `getattr(self, "text_popouts", {})` —
+not yet set — defaults to `{}`, iterates nothing, returns. No exception, no
+crash, no orphaned pop-out (there is nothing to orphan, since one was never
+created). This is the real reason the except clause's documented scenario is
+unreachable rather than merely unlikely: `getattr`'s default already absorbs
+it before an `AttributeError` is ever raised. Confidence: high — traced the
+exact failing call (`get_action_item`) and the exact absorbing line
+(`getattr(..., {})`), not inferred.
+
+(c) `on_dialog_close` now fires `on_close_callback` before the pop-outs close
+(previously after) — does this matter anywhere, including re-entrancy?
+Checked every `on_close_callback=` construction in the screens package: six
+sites pass `self.refresh` or a one-line wrapper that calls `self.refresh()`
+(`all_items.py`, `hierarchical.py`, `weekly_items.py`'s
+`on_weekly_editor_closed`, `completed.py`); `item_editor_dialogs.py`'s two
+sites pass the editor's own incoming `on_close_callback` through unchanged to
+a child dialog (no new callback body); `timer_window.py` composes two existing
+callbacks into one `both()` that calls each in turn, catching `Exception` per
+callback. None of these read the closing editor's live text widgets,
+`text_popouts`, or anything the pop-out close would change — they all re-read
+from the database via `refresh()`. So in every real call site, the reordering
+is unobservable: closing the pop-out writes into an inline textbox the
+callback never looks at. This was anticipated by the batch itself — compare
+round 4/this diff's rework of
+`test_tpom5_closing_the_editor_syncs_and_destroys_an_open_pop_out`, which used
+to read the synced text from *inside* `on_close_callback` (relying on the old
+"sync happens, then callback" order) and had to switch to monkeypatching
+`close_text_popouts` to observe the inline box at its own moment, specifically
+because this round moved the sync later. That is the right fix for the test,
+and the comment above it states the reordering plainly.
+Re-entrancy: none of the above callbacks call `.destroy()` on the dialog they
+were given (`refresh()` methods operate on the list screen's own widgets;
+`item_editor_dialogs.py`'s pass-through callbacks are handed to a *different*
+dialog object, not invoked against this one; `timer_window.py`'s `both()`
+wrapper only calls the two composed callbacks, neither of which is shown
+anywhere to call back into this editor). If a future `on_close_callback` ever
+did call `self.destroy()` recursively from inside itself, `on_dialog_close`
+would then call `self.destroy()` a second time after the callback returns:
+`close_text_popouts()` the second time is idempotent (empty `text_popouts`
+already popped), but `super().destroy()` on an already-destroyed `Toplevel`
+can raise a `tk.TclError` ("application has been destroyed" / similar) that is
+not inside the try/except (which wraps only the `close_text_popouts()` call,
+not the delegation). No current callback does this, so it is not a live
+defect — flagged as a fragility worth a one-line guard
+(`if not self.winfo_exists(): return` at the top of `destroy()`, or an
+idempotency flag) if a callback is ever added that can re-enter. Confidence:
+medium-high that no current code path hits it (exhaustive grep of
+`on_close_callback=` sites), low confidence it would stay true under a future
+change, which is why it's named rather than dismissed.
+
+(d) Can each of the three remaining `test_editor_teardown_routes.py` rules
+fail independently?
+Yes, each asserts a disjoint fact with no shared fixture whose breakage would
+fail more than one for the same reason:
+  - `test_the_editor_closes_its_pop_outs_when_it_is_destroyed` asserts
+    `self.close_text_popouts()` AND `super().destroy()` both appear as calls
+    inside the one `destroy` method found via AST — remove either call from
+    source and only the matching assertion goes red (traced by hand: deleting
+    the `close_text_popouts()` line changes `_call_lines(destroy,
+    "self.close_text_popouts")` to `[]`, which only the first `assert guards`
+    checks; deleting `super().destroy()` only empties `delegations`).
+  - `test_the_pop_out_close_cannot_be_reordered_after_the_window_goes` reads
+    `min(guards)` vs `min(delegations)` line numbers and asserts
+    `guard < delegation` — swapping the two lines in source changes nothing
+    about *whether* the calls exist (rule 1 still passes) but flips this
+    comparison, failing only this rule. Independent of rule 1 by construction.
+  - `test_nothing_destroys_a_widget_past_the_python_method` scans the whole of
+    `src/` for `....tk.call("destroy", ...)` call shape and is unaffected by
+    anything inside `item_editor.py`'s `destroy` method at all — it fails only
+    if a *different* line of code anywhere under `src/` calls Tcl's destroy
+    directly, a condition neither of the first two rules can produce or
+    detect.
+  No shared AST node, shared regex, or shared fixture ties any two of the
+  three together; each is a distinct, independently-triggerable condition.
+  Confidence: high — traced by hand against the actual implementations in
+  `test_editor_teardown_routes.py`, not inferred from the docstrings.
+
+FINDINGS:
+1. P6 — LOW — src/getmoredone/screens/item_editor.py:1793-1796 (destroy's
+   docstring). The stated reason for catching `AttributeError` ("an editor
+   whose `__init__` did not reach `init_text_panels`") is not actually the
+   scenario that exception clause catches — `close_text_popouts()`'s own
+   `getattr(self, "text_popouts", {})` default already absorbs that case
+   before any `AttributeError` is raised (see (b) above). The clause's
+   realistic AttributeError source is `_popout_alive()`'s `popout.winfo_exists()`
+   call, which only catches `tk.TclError` internally and would let an
+   AttributeError through for a non-Tk popout stand-in. Fix: reword the
+   docstring to name the real source, or leave the behavior as-is (it is
+   correct either way) and just stop citing a scenario that cannot reach it.
+   Confidence: high.
+2. P19 — INFORMATIONAL, not a defect — the `on_dialog_close` callback-before-
+   pop-out-close reordering in (c) is unobserved by any current call site but
+   undocumented as a contract change (no comment in `on_dialog_close` itself
+   says callbacks now run before pop-outs close, only the test file's comment
+   notes it). A future `on_close_callback` that reads the editor's live state,
+   or that re-enters `destroy()`, would be surprised by this order and by the
+   lack of re-entrancy guard on `destroy()`. Not filed against this diff
+   (every current caller is unaffected and the reordering is the direct,
+   correct consequence of moving the guard from `on_dialog_close` into
+   `destroy`) — named so a future change to `on_close_callback` usage doesn't
+   rediscover it the hard way.
+
+Everything else checked and clean: the three remaining `self.destroy()` call
+sites (`on_dialog_close`, `view_parent_item`,
+`apply_weekly_tactic_selection`) are now bare and correctly rely on the
+override rather than a per-site guard; Cancel's `command=self.destroy` is safe
+for the first time in this batch because `destroy` itself is now the guarded
+method, closing the exact gap round 4 found; the fourth new rule
+(`test_nothing_destroys_a_widget_past_the_python_method`) finds no hit,
+meaning no code anywhere under `src/` reaches Tcl's `destroy` directly, which
+would be the one remaining way around the override; the scoped suite
+(including the rewritten `test_editor_teardown_routes.py`) is green.
+
+VERDICT: APPROVED
