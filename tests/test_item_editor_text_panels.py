@@ -485,6 +485,31 @@ def test_tpom5_closing_the_editor_syncs_and_destroys_an_open_pop_out():
     assert not orphan.winfo_exists()
 
 
+def test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs():
+    """Not just on_dialog_close: View Parent and Set Wk Tactic destroy too.
+
+    Both call ``self.destroy()`` directly, and Tk's cascade destroys a child
+    window *without* running its close handler -- so the pop-out's text never
+    reached the inline box and its size was never remembered. Found by the
+    pre-push gate, not by the first round of these tests, which only exercised
+    ``on_dialog_close``. ``_closed`` is readable after the window is gone,
+    because it is a Python attribute rather than a Tk one.
+    """
+    parent = ActionItem(id="p1", who="Self", title="Parent")
+
+    viewer = _dialog(item=parent, item_id="c1")
+    viewer.open_text_popout("description")
+    from_view_parent = viewer.text_popouts["description"]
+    viewer.view_parent_item("p1")
+    assert from_view_parent._closed, "View Parent orphaned the pop-out"
+
+    refiler = _dialog(item=parent, item_id="p1")
+    refiler.open_text_popout("next_action")
+    from_refile = refiler.text_popouts["next_action"]
+    refiler.apply_weekly_tactic_selection("wa1", None, "Week 1", "w1")
+    assert from_refile._closed, "Set Wk Tactic orphaned the pop-out"
+
+
 def test_tpom5_a_timer_reload_refreshes_an_open_pop_out():
     """The timer wrote to this item while the editor sat open behind it.
 
