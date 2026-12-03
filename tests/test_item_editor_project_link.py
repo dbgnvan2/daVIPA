@@ -741,6 +741,11 @@ def test_sweep2_setting_a_tactic_does_not_discard_a_pending_project(tmp_path, mo
         stub.apply_project_selection(board.id)
         stub.logger = SimpleNamespace(info=lambda *a, **k: None)
         stub.destroy = lambda: None
+        # TPO-M5 — this tear-down path closes the editor's text pop-outs before
+        # it destroys itself. The real method, not a no-op: it reads
+        # ``text_popouts`` through getattr, so a stub with none is a case it has
+        # to handle, and a no-op here would hide it breaking.
+        stub.close_text_popouts = lambda: ItemEditorDialog.close_text_popouts(stub)
         stub.master = None
         stub.vps_manager = vps
         stub.on_close_callback = None
