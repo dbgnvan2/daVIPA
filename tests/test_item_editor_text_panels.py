@@ -454,7 +454,7 @@ def test_tpom4_a_field_whose_window_was_destroyed_can_be_popped_out_again():
 
 
 # --------------------------------------------------------------------- TPO-M5
-def test_tpom5_closing_the_editor_syncs_and_destroys_an_open_pop_out():
+def test_tpom5_closing_the_editor_syncs_and_destroys_an_open_pop_out(monkeypatch):
     dialog = _dialog()
     dialog.open_text_popout("description")
     popout = dialog.text_popouts["description"]
@@ -467,18 +467,29 @@ def test_tpom5_closing_the_editor_syncs_and_destroys_an_open_pop_out():
     assert not popout.winfo_exists()
     assert dialog.text_popouts == {}
 
-    # And the editor's own close goes through that. Observed from inside
-    # ``on_close_callback``, which the editor calls after the pop-outs have
-    # closed and before it destroys itself -- the only moment the inline box
-    # still exists. Asserting on the destroyed window instead would prove
-    # nothing: Tk destroys a child Toplevel with its parent whether the editor
-    # synced it or not.
+    # And the editor's own close goes through that. The moment worth reading
+    # is inside ``destroy()``, after the pop-outs have closed and before
+    # ``super().destroy()`` -- the only point at which the inline box holds
+    # the synced text and still exists. The wrapper below reads it there; the
+    # real method still runs. Asserting on the destroyed window instead would
+    # prove nothing: Tk destroys a child Toplevel with its parent whether the
+    # editor synced it or not.
+    #
+    # It also pins the order. Move the close after the delegation and the box
+    # is gone by the time the wrapper looks, so nothing is recorded.
     seen = []
-    second = _dialog(on_close_callback=lambda: seen.append(
-        second.next_action_text.get("1.0", "end-1c")))
+    real_close = ItemEditorDialog.close_text_popouts
+
+    def _close_then_read_the_inline_box(self):
+        real_close(self)
+        seen.append(self.next_action_text.get("1.0", "end-1c"))
+
+    second = _dialog()
     second.open_text_popout("next_action")
     orphan = second.text_popouts["next_action"]
     orphan.set_text("unsynced when the editor closed")
+    monkeypatch.setattr(ItemEditorDialog, "close_text_popouts",
+                        _close_then_read_the_inline_box)
 
     second.on_dialog_close()
 
@@ -510,15 +521,47 @@ def test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs():
     refiler.apply_weekly_tactic_selection("wa1", None, "Week 1", "w1")
     assert from_refile._closed, "Set Wk Tactic orphaned the pop-out"
 
-    # The fourth path, and the one two gate rounds missed: Cancel was wired
-    # straight to ``self.destroy`` as a button command, so a grep for the call
-    # with its parentheses never saw it. Found by the cold pass in the other
-    # failure family that AGENTS.md requires after a high-severity finding.
+    # The fourth path, and the one two gate rounds missed: Cancel holds
+    # ``self.destroy`` as a button command, so a grep for the call with its
+    # parentheses never saw it. Found by the cold pass in the other failure
+    # family that AGENTS.md requires after a high-severity finding. It had a
+    # guarded method of its own for one batch; now ``destroy`` is the choke
+    # point and the button needs nothing but the call below.
     canceller = _dialog(item=parent, item_id="p1")
     canceller.open_text_popout("description")
     from_cancel = canceller.text_popouts["description"]
-    canceller.cancel_dialog()
+    canceller.destroy()
     assert from_cancel._closed, "Cancel orphaned the pop-out"
+
+
+def test_tpom5_destroying_the_window_behind_the_editor_closes_its_pop_outs():
+    """The sixth path, which no explicit close could have covered.
+
+    Quitting the app, or closing a parent editor the user opened this one
+    from, destroys the editor as a child widget. Nothing in this app calls a
+    method on it first -- Tk does the tear-down itself.
+
+    It reaches the guard because ``tkinter.BaseWidget.destroy`` calls each
+    child's *Python* ``destroy`` in turn, so the override runs for the editor
+    before Tcl is told to take the tree down. Six explicit calls at six call
+    sites never covered this one; the override gets it for nothing, which is
+    the argument for the override.
+
+    The root here belongs to this test -- ``_dialog`` builds a fresh one per
+    call -- so destroying it takes nothing another test needs. Destroying a
+    root takes the Tcl interpreter with it, so ``winfo_exists`` cannot be
+    asked afterwards; both assertions below read Python state, which survives.
+    """
+    dialog = _dialog()
+    dialog.open_text_popout("description")
+    popout = dialog.text_popouts["description"]
+
+    dialog.master.destroy()
+
+    assert popout._closed, (
+        "the app window closing orphaned the pop-out: its text never reached "
+        "the item and its size was never remembered")
+    assert dialog.text_popouts == {}
 
 
 def test_tpom5_set_parent_reopening_the_editor_closes_its_pop_outs():
@@ -559,17 +602,24 @@ def test_tpom5_set_parent_reopening_the_editor_closes_its_pop_outs():
         assert popout._closed, f"{label} orphaned the pop-out"
 
 
-def test_tpom5_the_cancel_button_is_wired_to_the_path_that_closes_pop_outs():
-    """A behavioural test on Cancel cannot see which callable the button holds.
+def test_tpom5_the_cancel_button_closes_the_pop_outs_with_the_editor():
+    """Cancel through the callable the button really holds, not a method name.
 
-    The bug was exactly that: ``command=self.destroy`` reaches the same
-    ``destroy`` the guarded path ends with, so the editor closed correctly and
-    only the pop-out's unsaved size was lost. Asserting on the stored command
-    is what stops it being re-wired back.
+    The original bug was that ``command=self.destroy`` held the method
+    without calling it, so every search for the call missed it. Reading the
+    command back off the button and invoking it is the one drive that cannot
+    miss it the same way: it fails if Cancel is ever wired to something that
+    does not go through ``ItemEditorDialog.destroy``.
     """
     dialog = _dialog()
+    dialog.open_text_popout("next_action")
+    popout = dialog.text_popouts["next_action"]
+    popout.set_text("typed, then Cancel")
 
-    assert dialog.btn_cancel.cget("command") == dialog.cancel_dialog
+    dialog.btn_cancel.cget("command")()
+
+    assert popout._closed, "Cancel orphaned the pop-out"
+    assert not dialog.winfo_exists()
 
 
 def test_tpom3_the_note_seed_reads_an_open_pop_out():
