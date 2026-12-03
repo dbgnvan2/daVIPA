@@ -521,8 +521,6 @@ class SetParentDialog(ctk.CTkToplevel):
 
     def select_parent(self, parent_id: str):
         """Set the selected item as parent."""
-        from .item_editor import ItemEditorDialog
-
         # Get the current item and update its parent_id
         current_item = self.db_manager.get_action_item(self.current_item_id)
         if current_item:
@@ -531,16 +529,10 @@ class SetParentDialog(ctk.CTkToplevel):
 
         # Close this dialog
         self.destroy()
-
-        # Close and reopen the parent editor to show updated parent info
-        self.parent_dialog.destroy()
-        ItemEditorDialog(self.parent_dialog.master, self.db_manager, self.current_item_id,
-                         vps_manager=self.vps_manager, on_close_callback=self.on_close_callback)
+        self._reopen_parent_editor()
 
     def clear_parent(self):
         """Clear the parent (make this a root item)."""
-        from .item_editor import ItemEditorDialog
-
         # Get the current item and clear its parent_id
         current_item = self.db_manager.get_action_item(self.current_item_id)
         if current_item:
@@ -549,11 +541,34 @@ class SetParentDialog(ctk.CTkToplevel):
 
         # Close this dialog
         self.destroy()
+        self._reopen_parent_editor()
 
-        # Close and reopen the parent editor to show updated parent info
-        self.parent_dialog.destroy()
-        ItemEditorDialog(self.parent_dialog.master, self.db_manager, self.current_item_id,
-                         vps_manager=self.vps_manager, on_close_callback=self.on_close_callback)
+    def _reopen_parent_editor(self) -> None:
+        """Tear the editor behind this dialog down and open it afresh.
+
+        TPO-M5 — the fifth and sixth paths that tear an ``ItemEditorDialog``
+        down, and the ones no search inside ``item_editor.py`` can find,
+        because the destroy is called on another object from out here. Set
+        Parent leaves the editor alive behind it, so a text pop-out can be
+        open; Tk's cascade would then take that pop-out with its close handler
+        unrun, losing the size the user had dragged it to (TPO-M6).
+
+        One helper rather than the two identical four-line blocks ``Select``
+        and ``Clear`` each held: the duplication is how a third copy would
+        come to miss the close again (P5 — harden the class, not the instance).
+
+        Spec:  docs/spec_2026-12-03_editor_text_panels.md#3-tpo--either-field-in-its-own-window
+        Tests: tests/test_item_editor_text_panels.py::test_tpom5_set_parent_reopening_the_editor_closes_its_pop_outs
+        """
+        from .item_editor import ItemEditorDialog
+
+        editor = self.parent_dialog
+        editor.close_text_popouts()
+        master = editor.master
+        editor.destroy()
+        ItemEditorDialog(master, self.db_manager, self.current_item_id,
+                         vps_manager=self.vps_manager,
+                         on_close_callback=self.on_close_callback)
 
     def center_on_parent(self):
         """Center the dialog on the parent window."""
