@@ -2631,7 +2631,7 @@ Spec: `docs/spec_2026-12-03_editor_text_panels.md`.
 | **TPO-M2** | a resizable window holding that field, named after it | done | `screens/text_popout.py::TextPopoutWindow` | `TTP::test_tpom2_the_pop_out_opens_with_the_fields_current_text_and_names_the_field`, `TTP::test_tpom2_an_untitled_new_item_is_named_rather_than_left_blank` |
 | **TPO-M3** | the pop-out writes nothing to the database; the inline box stays the source of truth | done | `text_popout.py` (no db manager at all), `item_editor_text_panels.py::_write_inline_text`, `sync_text_popouts`; called from `item_editor_form.py::build_item_from_form`, `item_editor.py::create_sub_item`, `item_editor.py::_current_timer_field_values` | `TTP::test_tpom3_editing_in_the_pop_out_reaches_the_inline_textbox`, `TTP::test_tpom3_the_pop_out_writes_nothing_to_the_database`, `TTP::test_tpom3_the_saved_item_carries_text_typed_only_in_the_pop_out`, `TTP::test_tpom3_create_sub_item_sees_pop_out_text`, `TTP::test_tpom3_sync_drops_a_pop_out_that_has_been_destroyed` |
 | **TPO-M4** | one editable copy: the inline box is read-only while popped out; a second click reuses the window | done | `item_editor_text_panels.py::open_text_popout`, `_set_inline_state`, `_popout_alive` | `TTP::test_tpom4_the_inline_box_is_read_only_while_its_pop_out_is_open_and_editable_after`, `TTP::test_tpom4_the_other_fields_box_stays_editable`, `TTP::test_tpom4_a_second_click_reuses_the_open_window`, `TTP::test_tpom4_a_field_whose_window_was_destroyed_can_be_popped_out_again` |
-| **TPO-M5** | the editor's close syncs and closes a pop-out; a timer reload refreshes one | done | `item_editor_text_panels.py::close_text_popouts`, `refresh_text_popout`; `item_editor.py::on_dialog_close`, `_reload_editable_notes` | `TTP::test_tpom5_closing_the_editor_syncs_and_destroys_an_open_pop_out`, `TTP::test_tpom5_a_timer_reload_refreshes_an_open_pop_out`, `TTP::test_tpom5_a_reload_does_not_leave_a_popped_out_box_editable` |
+| **TPO-M5** | *every* path that tears the editor down syncs and closes a pop-out; a timer reload refreshes one | done | `item_editor_text_panels.py::close_text_popouts`, `refresh_text_popout`; `item_editor.py::on_dialog_close`, `view_parent_item`, `apply_weekly_tactic_selection`, `_reload_editable_notes` | `TTP::test_tpom5_closing_the_editor_syncs_and_destroys_an_open_pop_out`, `TTP::test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs`, `TTP::test_tpom5_a_timer_reload_refreshes_an_open_pop_out`, `TTP::test_tpom5_a_reload_does_not_leave_a_popped_out_box_editable` |
 | **TPO-M6** | the pop-out's size persists; it opens centred on the editor | done | `app_settings.py::item_editor_popout_width`/`_height`, `text_popout.py::size_from_geometry`, `_apply_initial_geometry`, `_persist_size`, `close` | `TTP::test_tpom6_the_pop_out_size_is_saved_on_close_and_used_on_the_next_open`, `TTP::test_tpom6_a_size_below_the_minimum_is_not_written_back`, `TTP::test_tpom6_closing_twice_reports_once`, `TTP::test_tpom6_the_window_stands_alone_without_settings` |
 | **TBR/TPO-D1** | docs | done | `docs/USER_GUIDE.md` (the two Edit Action Item entries plus the divider and Pop Out entries), this file, `docs/DOCUMENTATION_INDEX.md` | no test (no guard reads prose) |
 
@@ -2641,8 +2641,16 @@ deliver a keyboard event to a withdrawn window, and every window in this suite
 is withdrawn, so the mirror is tested by calling the handler and asserting that
 both sequences are bound to it.
 
-14 mutations were run against these tests, every one red: the sync call in the
+The pre-push gate (`learning-qa-sweep`, Hermes, cold) rejected the first state
+of this batch over TPO-M5: `view_parent_item` and
+`apply_weekly_tactic_selection` destroy the editor without going through
+`on_dialog_close`, and Tk's cascade takes a child window without running its
+close handler. Both fixed here, with the test above covering all three
+tear-down paths. Report:
+`docs/unused-docs/changes/2026-12-03-editor-text-panels-qa-gate.md`.
+
+16 mutations were run against these tests, every one red: the sync call in the
 form builder, the state lift and the disable-on-open, the weight floor, the
 drag clamp, the ratio persistence, the reload refresh, the editor-close sync,
-`apply_text_split` in `create_form`, `init_text_panels`, and the
-close-twice guard.
+`apply_text_split` in `create_form`, `init_text_panels`, the
+close-twice guard, and the two tear-down paths the gate found.

@@ -215,7 +215,32 @@ Three things the plan could not know, each measured while building:
   `test_these_tests_never_map_a_window` as the guard. It also halved the
   file's runtime.
 
-## 9. Adjacent issues found, not fixed
+## 9. The pre-push gate round
+
+One cold pass, `learning-qa-sweep` run by Hermes over `origin/main..HEAD` with
+no part in writing the code. **REJECTED**, two findings, one root cause, both
+fixed in this batch and mutation-checked red:
+
+- **`view_parent_item` (HIGH)** and **`apply_weekly_tactic_selection`** both
+  call `self.destroy()` directly rather than `on_dialog_close`, so neither ran
+  `close_text_popouts`. Tk's cascade destroys a child window **without**
+  running its close handler, so an open pop-out's text never reached the inline
+  box and its size was never remembered. The first round of tests exercised
+  `on_dialog_close` and the timer reload — the two sibling tear-down paths were
+  the gap, which is P5's point: fix the class, not the instance.
+  `TTP::test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs`
+  covers all three paths and fails with either call removed.
+
+Checked clean by the same pass: the three real read sites all sync, the
+silently-dropped insert into a disabled textbox is handled, the timer-reload
+race is handled and tested, and the divider arithmetic holds at its
+boundaries. Report: `docs/unused-docs/changes/2026-12-03-editor-text-panels-qa-gate.md`.
+
+Because that pass produced a high-severity finding, AGENTS.md requires another,
+in a different failure family; that round is recorded in the same report
+directory.
+
+## 10. Adjacent issues found, not fixed
 
 - **The editor's column sash is not persisted** (`right_pane_width`, set to
   350 on every open) while the new vertical split will be. Two dividers in one
