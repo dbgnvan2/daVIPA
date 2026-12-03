@@ -461,7 +461,7 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         s_frame.grid_columnconfigure((0, 1), weight=1)
 
         row_s = 0
-        self.btn_cancel = ctk.CTkButton(s_frame, text="Cancel", command=self.cancel_dialog, **button_style("secondary"))
+        self.btn_cancel = ctk.CTkButton(s_frame, text="Cancel", command=self.destroy, **button_style("secondary"))
 
         # Always available secondary
         if not self.item_id:
@@ -1760,31 +1760,49 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         # Final update to apply positioning
         self.update_idletasks()
 
-    def cancel_dialog(self):
-        """Leave without saving (TPO-M5).
+    def destroy(self):
+        """Close this window, and the text pop-outs that belong to it.
 
-        Cancel was wired straight to ``self.destroy``, which made it a fourth
-        tear-down path -- and the one the pre-push gate missed, because a
-        button command is ``self.destroy`` without parentheses and the sweep
-        grepped for the call. An open pop-out was therefore taken by Tk's
-        cascade with its close handler unrun, so the size the user had just
-        dragged it to was never written back (TPO-M6).
+        Purpose: TPO-M5 — one choke point instead of a rule every caller has
+                 to remember. A pop-out writes its text back and remembers its
+                 size as it closes, and Tk's cascade destroys a child window
+                 *without* running its close handler, so an editor that goes
+                 while one is open silently loses both.
+        Spec:    docs/spec_2026-12-03_editor_text_panels.md#3-tpo--either-field-in-its-own-window
+        Tests:   tests/test_item_editor_text_panels.py::test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs
+                 tests/test_item_editor_text_panels.py::test_tpom5_destroying_the_window_behind_the_editor_closes_its_pop_outs
+                 tests/test_editor_teardown_routes.py
 
-        Deliberately not routed through ``on_dialog_close``: that would also
-        fire ``on_close_callback``, which Cancel has never done, and the
-        editor's existing controls are a contract.
+        This replaced an explicit ``close_text_popouts()`` at each of the five
+        places that tore the editor down. Six routes were found one at a time
+        over five review rounds, each by a search that could not see the next:
+        a grep for ``self.destroy()`` missed Cancel, which held
+        ``command=self.destroy`` with no parentheses, and resolving ``command=``
+        missed ``SetParentDialog``, which destroys an editor it holds from
+        another module. Here there is nothing left to miss — every route ends
+        in this method, including the two no explicit call ever covered: the
+        app window closing with an editor open, and the editor taken by a
+        parent's cascade. Both reach here because
+        ``tkinter.BaseWidget.destroy`` calls each child's ``destroy`` in turn,
+        which is also why the pop-out this method closes is gone from
+        ``self.children`` before ``super().destroy()`` walks them.
 
-        Spec:  docs/spec_2026-12-03_editor_text_panels.md#3-tpo--either-field-in-its-own-window
-        Tests: tests/test_item_editor_text_panels.py::test_tpom5_every_path_that_tears_the_editor_down_closes_its_pop_outs
+        The guard cannot be allowed to stop the window coming down. A
+        ``destroy`` that raises leaves a dead editor on screen and, during app
+        shutdown, a half-torn-down widget tree; losing a pop-out's size is the
+        lesser failure by a wide margin, so the call is wrapped. The two
+        exceptions it can realistically raise are a Tk error from a widget
+        already gone and an ``AttributeError`` from an editor whose
+        ``__init__`` did not reach ``init_text_panels``.
         """
-        self.close_text_popouts()
-        self.destroy()
+        try:
+            self.close_text_popouts()
+        except (tk.TclError, AttributeError):
+            pass
+        super().destroy()
 
     def on_dialog_close(self):
         """Handle dialog close event - call callback and destroy."""
-        # TPO-M5 — a pop-out writes its text back as it closes, so it is closed
-        # before this window goes rather than destroyed with it.
-        self.close_text_popouts()
         if self.on_close_callback:
             try:
                 self.on_close_callback()
@@ -1795,12 +1813,6 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
     def view_parent_item(self, parent_id: str):
         """Open the parent item in a new editor dialog."""
         callback = self.on_close_callback  # Save callback before destroying
-        # TPO-M5 — this is the second of the three paths that tear this window
-        # down, and it bypassed on_dialog_close. An open pop-out was left to
-        # Tk's cascade, which destroys the child window without running its
-        # close handler: the text in it never reached the inline box and its
-        # size was never remembered. Found by the pre-push gate.
-        self.close_text_popouts()
         self.destroy()
         ItemEditorDialog(self.master, self.db_manager, parent_id,
                          vps_manager=self.vps_manager, on_close_callback=callback)
@@ -1964,10 +1976,6 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             # exactly the sequence that loses it (P2).
             self._apply_project_link(self.item_id)
 
-            # TPO-M5 — the third tear-down path, same reason as
-            # view_parent_item: close the pop-outs rather than let the cascade
-            # take them with their close handler unrun.
-            self.close_text_popouts()
             self.destroy()
             ItemEditorDialog(
                 self.master,
