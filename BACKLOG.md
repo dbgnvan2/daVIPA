@@ -105,6 +105,31 @@ Spec: `docs/spec_2026-12-03_editor_text_panels.md`, §9.
 
 ## Follow-ups from the version-source batch (filed 2026-11-17)
 
+- **VER-A6 — `CHANGELOG.md` cites Semantic Versioning and the numbering has
+  never followed it.** Medium, and a decision rather than a defect; filed
+  2026-12-03 when v0.3.6.1 was asked for and shipped as v0.3.7 instead. The
+  file's header links semver.org, under which MAJOR.MINOR.PATCH is exactly
+  three components and a backwards-compatible feature is a MINOR bump. Every
+  release since 0.3.1 took a PATCH bump whatever it carried: 0.3.1, 0.3.2,
+  0.3.4 and 0.3.5 each have `### Added` sections, 0.3.4 has seven of them
+  (Google Calendar export, APE Week Assignment, AutoLoad, the pane divider),
+  and 0.3.5 has a `### Removed` — six buttons off the Project Board's right
+  panel, which is a breaking change to a user's workflow by any reading. On
+  2026-12-03 v0.3.7 shipped the editor's resizable and poppable text panels,
+  which is a feature, as a patch.
+  So the cited standard and the practice disagree, and have for six releases.
+  Two ways out, and they are not equivalent: adopt SemVer properly, which
+  means the next feature release is 0.4.0 and the numbers start meaning
+  something they have not meant before; or drop the citation and say in the
+  header what this project actually does, which is a running patch number per
+  release. The second is honest and costs nothing. The first is more useful to
+  anyone comparing two versions, and `0.y.z` gives cover for it — SemVer §4
+  says a major version of zero is initial development and anything may change.
+  Not a thing to decide while cutting a release, which is why it is here.
+  `tools/version.py`'s `VERSION_SHAPE` already enforces three components, and
+  widening it to four for v0.3.6.1 was reverted in `3ea70ad` — so whichever
+  way this goes, the guard does not need touching.
+
 - **VER-A5 — the macOS bundle still carries no `CFBundleVersion`.** Low, found
   by reading the published v0.3.6 artifact (global rule 10: flagged, not
   silently fixed). PyInstaller's `BUNDLE(version=...)` writes
