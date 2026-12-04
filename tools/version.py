@@ -34,22 +34,13 @@ DEFAULT_CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 # human, and labelling a bundle "unreleased" is the failure this skips.
 UNRELEASED = "unreleased"
 
-# A released heading is `x.y`, `x.y.z` or `x.y.z.w` and nothing else.
-# Deliberately strict: `## [Yanked]`, `## [TBD]` and a typo'd `## [O.3.6]` all
-# used to sail through and become CFBundleShortVersionString verbatim. A
-# pre-release heading such as `0.4.0-rc1` is rejected too -- not because it is
-# wrong to want one, but because what a bundle should then report is a decision
+# A released heading is `x.y` or `x.y.z` and nothing else. Deliberately
+# strict: `## [Yanked]`, `## [TBD]` and a typo'd `## [O.3.6]` all used to
+# sail through and become CFBundleShortVersionString verbatim. A pre-release
+# heading such as `0.4.0-rc1` is rejected too -- not because it is wrong to
+# want one, but because what a bundle should then report is a decision
 # nobody has made, and guessing it here is how this file got into trouble.
-#
-# The fourth component was allowed for v0.3.6.1, on request, and four is where
-# it stops. Apple documents `CFBundleShortVersionString` as up to three
-# integers, so a fourth is already outside the specified shape -- Finder and
-# Gatekeeper take it for a directly distributed app, the App Store would not --
-# and a fifth buys nothing but a longer string to get wrong. It is also not
-# Semantic Versioning, which CHANGELOG.md's own header cites: `0.3.6.1` has no
-# SemVer reading, so nothing can be inferred from that fourth number about
-# whether a release breaks anything.
-VERSION_SHAPE = re.compile(r"^\d+(?:\.\d+){1,3}$")
+VERSION_SHAPE = re.compile(r"^\d+(?:\.\d+){1,2}$")
 
 
 def version_sort_key(version: str) -> tuple[int, ...]:
@@ -117,8 +108,7 @@ def latest_released_version(changelog: str) -> str:
     malformed = [v for v in versions if not VERSION_SHAPE.fullmatch(v)]
     if malformed:
         raise ValueError(
-            f"CHANGELOG.md has version headings that are not x.y, x.y.z or "
-            f"x.y.z.w: "
+            f"CHANGELOG.md has version headings that are not x.y or x.y.z: "
             f"{malformed}. Every one of them is a candidate for the version a "
             f"bundle reports, so none can be waved through."
         )

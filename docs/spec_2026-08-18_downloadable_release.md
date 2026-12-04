@@ -132,15 +132,9 @@ Fixes F5.
   the artifact. `BUNDLE(version=...)` is set from `CHANGELOG.md`'s newest
   released heading via `tools/version.py`; left unset, PyInstaller writes
   `CFBundleShortVersionString 0.0.0`, which every release up to and including
-  v0.3.5 shipped. `tools/version.py` rejects a heading that is not
-  `x.y`/`x.y.z`/`x.y.z.w` and refuses a changelog that is not newest-first,
-  because both used to pass through into the bundle verbatim. The fourth
-  component was allowed for v0.3.6.1 (2026-12-03), on request; five is still
-  rejected, and `CFBundleShortVersionString` is specified as up to three
-  integers, so a four-part version is outside what Apple documents — taken by
-  Finder and Gatekeeper for a directly distributed app, not by the App Store.
-  It is also outside Semantic Versioning, which this changelog cites, so the
-  fourth number carries no meaning about what a release breaks.
+  v0.3.5 shipped. `tools/version.py` rejects a heading that is not `x.y`/`x.y.z`
+  and refuses a changelog that is not newest-first, because both used to pass
+  through into the bundle verbatim.
   - **R-M4.E.1** — Each build job runs `tools/verify_release_version.py`
     before PyInstaller: the tag being released, the newest changelog heading
     and `getmoredone.__version__` must all name the same version. This is the
