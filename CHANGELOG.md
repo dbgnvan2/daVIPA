@@ -7,7 +7,7 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.3.6.1] - 2026-12-03
+## [0.3.7] - 2026-12-03
 
 ### Added — Description and Next Action can be resized and popped out (2026-12-03)
 
