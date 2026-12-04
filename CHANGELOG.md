@@ -7,6 +7,24 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.6.1] - 2026-12-03
+
+### Added — Description and Next Action can be resized and popped out (2026-12-03)
+
+- **The divider between Description and Next Action on Edit Action Item can be
+  dragged**, and where you leave it is where it opens next time. Neither box
+  can be dragged shut: each keeps a minimum height.
+- **Either field can be popped out into its own resizable window**, with a Pop
+  Out button on the field's label row, for reading and editing something longer
+  than the panel. The pop-out writes nothing to the database on its own — the
+  text goes back into the editor as you type, and the editor saves it — and its
+  size is remembered for the next one you open. While a field is popped out its
+  inline box is read-only, so there is only ever one editable copy.
+- **Closing the editor any way closes its pop-outs first**, so the text you
+  typed in one reaches the item and the size you dragged it to is kept. That
+  covers Cancel, Save, View Parent, Set Wk Tactic, Set Parent and quitting the
+  app.
+
 ### Fixed — the test suite runs green again (2026-11-18)
 
 - **Twelve failing tests, eleven of them stale premises in the tests
