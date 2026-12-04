@@ -98,7 +98,7 @@ def test_an_out_of_order_changelog_raises_rather_than_being_sorted():
         pytest.param("Version 0.3.6", id="a-prose-heading"),
         pytest.param("0.4.0-rc1", id="a-pre-release"),
         pytest.param("0", id="one-part"),
-        pytest.param("1.2.3.4", id="four-parts"),
+        pytest.param("1.2.3.4.5", id="five-parts"),
         pytest.param(" ", id="blank"),
         pytest.param("v", id="prefix-only"),
     ],
@@ -113,8 +113,29 @@ def test_a_heading_that_is_not_a_version_raises(heading):
     guessing it here is how this file got into trouble.
     """
     changelog = f"## [{heading}] - 2026-01-01\n\n- content\n"
-    with pytest.raises(ValueError, match="not x.y or x.y.z"):
+    with pytest.raises(ValueError, match="not x.y, x.y.z or x.y.z.w"):
         latest_released_version(changelog)
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        pytest.param("0.4", id="two-parts"),
+        pytest.param("0.3.6", id="three-parts"),
+        pytest.param("0.3.6.1", id="four-parts"),
+    ],
+)
+def test_the_accepted_shapes_are_two_three_and_four_parts(heading):
+    """Where the shape check's boundary is, read from the accepting side.
+
+    Four parts was a REJECTED case in the list above until 2026-12-03, when
+    v0.3.6.1 was asked for. Five parts is still rejected there, so the
+    widening is pinned at both ends: a check that took any number of
+    components would not be the strict check this file exists to be.
+    """
+    changelog = f"## [{heading}] - 2026-01-01\n\n- content\n"
+
+    assert latest_released_version(changelog) == heading
 
 
 def test_the_repo_changelog_lists_releases_newest_first():
@@ -167,7 +188,7 @@ def test_a_heading_that_normalises_to_nothing_is_refused_not_dropped(heading):
     assert "" in released_versions(changelog), (
         "the empty heading was dropped before the shape check could see it"
     )
-    with pytest.raises(ValueError, match="not x.y or x.y.z"):
+    with pytest.raises(ValueError, match="not x.y, x.y.z or x.y.z.w"):
         latest_released_version(changelog)
 
 
@@ -185,7 +206,7 @@ def test_a_malformed_heading_below_the_newest_one_is_refused_too():
         "## [ ] - 2026-02-02\n\n- blank, and not topmost\n\n"
         "## [0.1.0] - 2026-01-01\n\n- oldest\n"
     )
-    with pytest.raises(ValueError, match="not x.y or x.y.z"):
+    with pytest.raises(ValueError, match="not x.y, x.y.z or x.y.z.w"):
         latest_released_version(changelog)
 
 
