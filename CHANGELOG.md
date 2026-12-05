@@ -7,6 +7,23 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Set Parent opens with its list of items (2026-12-05)
+
+- **The Set Parent picker showed nothing to pick.** It opened with its title,
+  the "Select Parent for: ..." line and Cancel, and an empty list below —
+  no items and no Clear Parent row. The dialog was reading a colour it had
+  never looked up, which stopped it the moment it began drawing rows, after
+  the header it had already drawn. Its sibling, Show Related, looked the
+  colour up and was unaffected.
+
+### Added — Set Parent has a search box (2026-12-05)
+
+- **Type in **Search items...** to narrow the Set Parent list.** It matches
+  anywhere in an item's Immediate Step or Who, ignoring case, and the list
+  redraws on each keystroke. Clearing the box brings the whole list back, and
+  **Clear Parent** is always on offer whatever you have typed. A search that
+  matches nothing says so, rather than claiming there are no items to pick.
+
 ## [0.3.7] - 2026-12-03
 
 ### Added — Description and Next Action can be resized and popped out (2026-12-03)

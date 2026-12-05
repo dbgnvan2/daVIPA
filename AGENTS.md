@@ -33,6 +33,13 @@ pytest <files> -x --timeout=60 --timeout-method=thread
 # Skip them while working on the machine. CI never sets this.
 GETMOREDONE_NO_MAPPED_WINDOWS=1 pytest
 
+# With that variable set, conftest also sets the process's macOS
+# NSApplication activation policy to Prohibited, so the run cannot come to
+# the front at all. Withdrawing windows was never enough on Aqua: Tk
+# activates the *process* as it initialises its NSApplication, which is what
+# kept taking the keyboard mid-run. Asserted by
+# tests/test_tk_offscreen.py::test_the_process_cannot_come_forward.
+
 # A full run is ~55s and spawns subprocesses; on a machine someone is using it
 # is felt. Prefer the files a change touches, and let CI run the whole suite.
 nice -n 19 pytest tests/test_<touched>.py -q

@@ -1319,7 +1319,12 @@ Buttons (paired below):
   (This replaces the old separate **Duplicate** button; a follow-up is a copy that also keeps
   the link back to the original.)
 - **Add Subtasks** — What: Creates one child item per line in Next Action. Why: Quickly split work.
-- **Set Parent** — What: Assigns a parent item. Why: Organize tasks into a tree.
+- **Set Parent** — What: Assigns a parent item, chosen from a list of every other
+  item (the item's own descendants are left out, so a tree cannot close on itself).
+  **Search items...** at the top right of that picker narrows the list as you type,
+  matching anywhere in an item's Immediate Step or Who; clearing the box brings the
+  whole list back. **Clear Parent** stays on offer whatever you have typed.
+  Why: Organize tasks into a tree.
 - **Show Related** — What: Shows parent and children — for an item filed under a
   Weekly Tactic, the tactic is the parent, and opening it on a tactic lists that
   week's items as its children. Why: Navigate the hierarchy.
