@@ -342,6 +342,26 @@ class ShowRelatedDialog(ctk.CTkToplevel):
         self.geometry(f"{dialog_width}x{dialog_height}+{x}+{y}")
 
 
+def matches_parent_search(item: ActionItem, query: str) -> bool:
+    """Does ``item`` match the Set Parent search box's text?
+
+    Purpose: SPD-M2 -- substring, case-insensitive, over the two fields the
+             row actually renders (``title`` and ``who``, the ``info_text``
+             in ``SetParentDialog.create_item_row``). A blank query matches
+             everything, so the unfiltered list is this function's answer too
+             and ``refresh`` needs no second code path.
+    Spec:    docs/spec_2026-12-05_set_parent_dialog_empty.md
+    Tests:   tests/test_set_parent_dialog.py
+
+    Pure, so the matching rule is asserted without building a window.
+    """
+    needle = query.strip().lower()
+    if not needle:
+        return True
+    haystack = f"{item.title or ''} {item.who or ''}".lower()
+    return needle in haystack
+
+
 class SetParentDialog(ctk.CTkToplevel):
     """Dialog for selecting a parent item."""
 
@@ -353,6 +373,19 @@ class SetParentDialog(ctk.CTkToplevel):
         self.parent_dialog = parent
         self.vps_manager = vps_manager
         self.on_close_callback = on_close_callback
+        # SPD-M1 -- ShowRelatedDialog above sets this; this class did not, and
+        # ``refresh`` reads ``self.palette["surface_subtle"]`` on its first
+        # line of drawing. The AttributeError unwound out of the ``refresh``
+        # that ``__init__`` ends with, after ``create_ui`` had already drawn
+        # the header and Cancel, so the dialog stood on screen with an empty
+        # list and no error (P5 -- the sibling was hardened, this one was not).
+        self.palette = semantic_colors()
+        # SPD-M2 -- live filter over the candidate list. Same idiom as
+        # ``LinkProjectActionItemsDialog``: the var is built here, before
+        # ``create_ui``, and its trace calls the same ``refresh`` the
+        # constructor calls.
+        self.search_var = ctk.StringVar()
+        self.search_var.trace_add("write", lambda *_args: self.refresh())
 
         self.title(f"Set Parent for: {current_item_title}")
         self.geometry("900x600")
@@ -381,6 +414,17 @@ class SetParentDialog(ctk.CTkToplevel):
             text=f"Select Parent for: {self.current_item_title}",
             font=ctk.CTkFont(size=16, weight="bold")
         ).pack(side="left", padx=10, pady=10)
+
+        # SPD-M2 -- the search box. ``get_all_items`` is the whole open list,
+        # so without this the dialog is a scroll hunt once there are more than
+        # a handful of items.
+        self.search_entry = ctk.CTkEntry(
+            header_frame,
+            textvariable=self.search_var,
+            width=260,
+            placeholder_text="Search items...",
+        )
+        self.search_entry.pack(side="right", padx=10, pady=10)
 
         # Scrollable frame for item list
         self.scroll_frame = ctk.CTkScrollableFrame(self)
@@ -413,6 +457,15 @@ class SetParentDialog(ctk.CTkToplevel):
         available_items = [
             item for item in all_items
             if item.id != self.current_item_id and item.id not in descendant_ids
+        ]
+
+        # SPD-M2 -- the search box narrows the candidates. Applied here, before
+        # any row is drawn, and never to the No Parent row below: clearing the
+        # parent is an action, not a record anyone searches for.
+        search_text = self.search_var.get().strip()
+        matching_items = [
+            item for item in available_items
+            if matches_parent_search(item, search_text)
         ]
 
         # Create header row
@@ -460,16 +513,25 @@ class SetParentDialog(ctk.CTkToplevel):
         btn_clear.grid(row=0, column=4, padx=5, pady=5)
         row += 1
 
-        # Display each available item
-        if not available_items:
+        # Display each matching item.
+        #
+        # SPD-M3 -- two empty states, not one. "No available parent items
+        # found" under a search box reads as "this database has nothing to
+        # pick", which is a different thing from "your text matched nothing"
+        # and sends the user looking for the wrong fault.
+        if not matching_items:
+            if available_items:
+                message = f"No items match '{search_text}'"
+            else:
+                message = "No available parent items found"
             ctk.CTkLabel(
                 self.scroll_frame,
-                text="No available parent items found",
+                text=message,
                 font=ctk.CTkFont(size=14)
             ).grid(row=row, column=0, pady=20)
             return
 
-        for item in available_items:
+        for item in matching_items:
             self.create_item_row(item, row)
             row += 1
 
