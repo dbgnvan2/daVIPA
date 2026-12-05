@@ -95,6 +95,36 @@ geometry goes to `640x175` — a widening, which changes no control.
 
 Commits: src, then tests, then docs, separately — `AGENTS.md`.
 
+## ESD-F1 — found by the cold sweep, fixed in this batch
+
+**Dismissing the modal cleared the date.** `InlineDateDialog.__init__` set
+`self.result = None` and registered no `WM_DELETE_WINDOW` protocol, and
+CustomTkinter's `CTkToplevel` registers none either — Tk's own handler is a
+bare destroy (measured: `<id>destroy`). Every consumer reads `None` as Clear.
+So closing the dialog with the title-bar close button cleared the Start Date:
+on a list screen `reschedule_item(item_id, None, ...)` wrote NULL to the row
+*and* filed a `reschedule_history` entry attributing the clear to the user,
+with no undo. The editor's new path emptied the field, which the editor's Save
+would then persist.
+
+The fix is two lines in the dialog, so all four surfaces get it:
+`self.result = "__cancel__"` as the default — a dialog nobody answered must
+not be read as an answer — and `self.protocol("WM_DELETE_WINDOW", self.cancel)`.
+`project_boards.py` already registered that protocol on its three dialogs;
+`inline_editors.py` did it on neither of its own, which is P5 in its usual
+shape: the pattern applied to some instances and not to the class.
+
+| ID | Criterion | Verified by |
+|---|---|---|
+| ESD-F1.1 | An unanswered dialog reports `"__cancel__"`, not `None` | `test_inline_date_offsets.py::test_esdf1_dismissing_the_dialog_is_a_cancel_not_a_clear` |
+| ESD-F1.2 | The `WM_DELETE_WINDOW` handler is the dialog's own `cancel` | `::test_esdf1_the_window_close_button_runs_cancel` |
+| ESD-F1.3 | Real Clear still reports `None`, and Save still reports the date | `::test_esdf1_clear_then_save_still_clears`, `::test_esdf1_saving_a_date_still_reports_it` |
+
+ESD-F1.2's first form asserted that `protocol("WM_DELETE_WINDOW")` was truthy.
+It is truthy without the fix, so the assertion was vacuous and the mutation
+that dropped the line stayed green. It asserts the handler runs `cancel` now,
+which is the thing the line actually buys.
+
 ## Adjacent issues found, not fixed
 
 1. **The editor's `T` is not weekend-aware and its `+` is.**
@@ -111,6 +141,15 @@ Commits: src, then tests, then docs, separately — `AGENTS.md`.
 3. **The listing opens the modal from a label click; the editor from a button.**
    Two gestures for one modal, decided above on purpose. Recorded so it is not
    read later as an oversight.
+4. **`InlinePriorityDialog` has the hole `InlineDateDialog` just lost** —
+   `BACKLOG.md` `ESD-A1`. Same file, same missing protocol, and its consumers
+   subscript `result` directly, so a dismissal is a `TypeError` rather than a
+   silent clear. One line, left out because it is sideways of this batch.
+   High severity.
+5. **The editor's Save does not move a Weekly Tactic's week range; a list
+   row's Start edit does** — `BACKLOG.md` `ESD-A2`. Pre-existing for typing and
+   for `-`/`+`/`T`; this batch's button makes the two gestures look like one.
+   Read, not tested. Medium.
 
 ## Effort tier
 

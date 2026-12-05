@@ -7,6 +7,16 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — closing a date editor no longer clears the date (2026-12-05)
+
+- **Dismissing the Start or Due date editor with the window's close button
+  cleared the date.** Only the Cancel button cancelled; the close button was
+  read as "Clear", so the date was wiped — and from a list screen that was
+  written to the item straight away, with a reschedule-history entry saying you
+  had cleared it, and no undo. Closing the window now does exactly what Cancel
+  does, on every surface that opens it. Found by the review sweep on the change
+  below, before it shipped.
+
 ### Added — longer date offsets, and the Start Date editor in the Item Editor (2026-12-05)
 
 - **The From today row now goes out to 90 days**: `+1 +2 +3 +4 +5 +6 +7 +10
