@@ -70,7 +70,15 @@ def test_item_editor_ui_elements_presence(mock_app, mock_db):
     tabs = dialog.tabview._tab_dict.keys()
     for tab_name in ["Dates", "Priority", "Organization", "Notes"]:
         assert tab_name in tabs, f"Missing tab: {tab_name}"
-        
+
+    # ESD-M2.1 — the Dates tab's Start row: the field, its three steppers and
+    # the button that opens the shared Edit Start Date modal. All four are
+    # part of the editor's visible contract.
+    # Spec: docs/spec_2026-12-05_editor_start_date_modal.md#esd-m2
+    assert hasattr(dialog, "start_date_entry"), "Missing Start Date entry"
+    assert hasattr(dialog, "due_date_entry"), "Missing Due Date entry"
+    assert hasattr(dialog, "btn_start_date_modal"), "Missing Start Date modal button"
+
     # Primary action buttons
     assert hasattr(dialog, "btn_save_close"), "Missing 'Save & Close' button"
     assert hasattr(dialog, "btn_save"), "Missing 'Save' button"
