@@ -1000,6 +1000,52 @@ def wrap_reapplying_transparency(original):
     return _wrapped
 
 
+_PROCESS_ACTIVATION_PROHIBITED = []
+
+
+def _never_let_this_process_come_forward() -> None:
+    """macOS: stop the test process itself from taking the keyboard.
+
+    Purpose: withdraw, alpha 0, and the silenced ``lift``, ``focus_force``,
+             ``grab_set`` and ``-topmost`` below are all about *windows*, and a
+             run still stole focus, repeatedly, from whoever was using the
+             machine. On Aqua it is the **process** that comes forward: Tk
+             initialises an ``NSApplication`` (its own ``TkApplication``
+             subclass) and that activates the app, whatever its windows do or
+             do not do. No Tk or Tcl call changes that. The NSApplication
+             activation policy does, and ``Prohibited`` means this process
+             cannot become the active application at all.
+    Tests:   tests/test_tk_offscreen.py::test_the_process_cannot_come_forward
+
+    Called after Tk has built the application object -- before that,
+    ``sharedApplication()`` would create a plain one and Tk would replace it.
+
+    Only while windows are withdrawn (``GETMOREDONE_NO_MAPPED_WINDOWS``). The
+    ``mapped_windows`` tests read real geometry off a window the window server
+    has laid out, and are not asked to do it from a process that cannot come
+    forward. CI never sets that variable, and ``AppKit`` is macOS-only, so this
+    is a no-op there both ways.
+
+    Best-effort by design: a missing or changed AppKit must not fail a run that
+    is otherwise fine, so every failure here is swallowed. pyobjc is already a
+    declared macOS dependency (requirements.txt) for the Dock icon.
+    """
+    if sys.platform != "darwin" or _PROCESS_ACTIVATION_PROHIBITED:
+        return
+    _PROCESS_ACTIVATION_PROHIBITED.append(True)
+    try:
+        from AppKit import (  # pyobjc, macOS only
+            NSApplication,
+            NSApplicationActivationPolicyProhibited,
+        )
+
+        NSApplication.sharedApplication().setActivationPolicy_(
+            NSApplicationActivationPolicyProhibited
+        )
+    except Exception:  # pragma: no cover - AppKit runtime dependent
+        pass
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _keep_tk_windows_off_screen():
     """No test may put a window over the user's work or take their keyboard.
@@ -1037,6 +1083,10 @@ def _keep_tk_windows_off_screen():
 
         def _init(self, *args, __original=original_init, **kwargs):
             __original(self, *args, **kwargs)
+            # Once per run, as soon as Tk's NSApplication exists: the process
+            # may not come forward. Window-level hiding never covered this.
+            if not _WINDOWS_MAY_BE_MAPPED and mapped_windows_suppressed():
+                _never_let_this_process_come_forward()
             # Registered before anything else can fail. A window that raises
             # while being hidden is exactly the one that most needs sweeping.
             try:

@@ -24,6 +24,8 @@ import customtkinter as ctk
 import pytest
 
 from conftest import (
+    NO_MAPPED_WINDOWS_ENV,
+    mapped_windows_suppressed,
     reapply_transparency,
     withdrawn_root,
     wrap_reapplying_transparency,
@@ -165,6 +167,48 @@ def test_the_focus_stealing_calls_are_neutralised():
                 "a test took a modal grab and will block the user's input")
         finally:
             dialog.destroy()
+    finally:
+        root.destroy()
+
+
+def test_the_process_cannot_come_forward():
+    """The window-level hiding never covered the process itself.
+
+    On macOS a withdrawn, transparent window with lift, focus_force, grab_set
+    and -topmost all silenced still interrupted the user, because Tk's
+    ``NSApplication`` activates the process as it initialises and nothing at
+    the window level touches that. ``conftest`` sets the activation policy to
+    Prohibited once Tk has built the application object; this asserts the
+    policy that is actually in force, not that the call was made.
+
+    Skipped where it cannot hold: off macOS, without pyobjc, and in the mapped
+    mode CI runs in, where geometry is read off a laid-out window and the
+    process is left alone.
+    """
+    import sys
+
+    if sys.platform != "darwin":
+        pytest.skip("the activation policy is a macOS NSApplication setting")
+    try:
+        from AppKit import (
+            NSApplication,
+            NSApplicationActivationPolicyProhibited,
+        )
+    except Exception:
+        pytest.skip("pyobjc AppKit is unavailable, so the policy is unset")
+    if not mapped_windows_suppressed():
+        pytest.skip(
+            f"{NO_MAPPED_WINDOWS_ENV} is unset: windows may be mapped, so the "
+            "process is deliberately left able to come forward"
+        )
+
+    # A root, so Tk's own NSApplication exists and conftest has acted on it.
+    root = ctk.CTk()
+    try:
+        assert (NSApplication.sharedApplication().activationPolicy()
+                == NSApplicationActivationPolicyProhibited), (
+            "the test process can be activated and will take the user's "
+            "keyboard, whatever its windows do")
     finally:
         root.destroy()
 
