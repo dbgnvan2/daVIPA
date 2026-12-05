@@ -2689,7 +2689,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/screens/column_resize.py:360` | `fg_color=fg_color if fg_color is not None else ("gray70", "gray30"),` |
-| `src/getmoredone/screens/item_editor.py:203` | `fg_color=("gray70", "gray30"))` |
+| `src/getmoredone/screens/item_editor.py:204` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
 | `src/getmoredone/theme.py:122` | `"chip_bg": "gray30",` |
 
@@ -2968,7 +2968,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/screens/column_resize.py:360` | `fg_color=fg_color if fg_color is not None else ("gray70", "gray30"),` |
-| `src/getmoredone/screens/item_editor.py:203` | `fg_color=("gray70", "gray30"))` |
+| `src/getmoredone/screens/item_editor.py:204` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
 | `themes/apple_grey.json:286` | `"gray70",` |
 | `themes/base_dark_blue.json:117` | `"unselected_hover_color": ["gray70", "gray41"],` |
@@ -3239,7 +3239,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/screens/item_editor.py:203` | `fg_color=("gray70", "gray30"))` |
+| `src/getmoredone/screens/item_editor.py:204` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
 | `src/getmoredone/screens/vps_segment_editor.py:36` | `self.selected_color = (` |
 

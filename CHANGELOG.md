@@ -7,6 +7,21 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — longer date offsets, and the Start Date editor in the Item Editor (2026-12-05)
+
+- **The From today row now goes out to 90 days**: `+1 +2 +3 +4 +5 +6 +7 +10
+  +14 +21 +30 +60 +90`. One shared ladder, so the four new offsets appear on
+  both the Start and Due editors on Today, Upcoming and All Items. They are
+  weekend-aware like the existing ones. The dialog was widened to fit them.
+- **The Item Editor's Start field has a 📅 button** beside `-`, `+` and `T`.
+  It opens the same **Edit Start Date** editor you get by clicking a Start
+  cell on a list screen, so the long offsets are available while editing an
+  item. What you pick goes into the field rather than straight to the item:
+  the editor's **Cancel** discards it, **Save** commits it. Picking a date
+  pulls a blank or earlier Due up to it, exactly as typing one does. Nothing
+  was removed from that row — the field is still typable and all three
+  existing buttons still work.
+
 ### Fixed — Set Parent opens with its list of items (2026-12-05)
 
 - **The Set Parent picker showed nothing to pick.** It opened with its title,

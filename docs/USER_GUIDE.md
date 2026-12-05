@@ -71,6 +71,13 @@ daVIPA is a desktop task manager focused on prioritization and execution.
 - What: Each item can have a Start Date and a Due Date.
 - Why: Start dates help with scheduling; due dates help with deadlines.
 - Rule: Due date is never earlier than start date.
+- Editing them in the Item Editor's **Dates** tab: type into either field, or
+  use `-` and `+` to step a day at a time and `T` for today. **Start** also has
+  a 📅 button, which opens the same **Edit Start Date** editor you get by
+  clicking a Start cell on Today, Upcoming or All Items — including its
+  **From today** row of `+1` to `+90` offsets. What you pick there goes into
+  the field, not straight to the item, so the editor's **Cancel** still
+  discards it and **Save** still commits it.
 
 ### Planned minutes
 - What: Your estimate for how long the item should take.
@@ -135,7 +142,7 @@ Row controls (open items):
 - **Complete checkbox** — What: Marks item completed. Why: Clear finished work and log progress.
 - **Timer** — What: Opens the focused timer window. Why: Work in a time block and log actual time.
 - **Edit** — What: Opens the Item Editor. Why: Adjust details or add context.
-- **Quick date edit** — What: Click a row's **Start** or **Due** cell to open the inline date editor. Alongside `Today`, `-1`, and `Clear`, a **From today** row offers `+1 +2 +3 +4 +5 +6 +7 +10 +14` buttons that set the date to that many days from today (weekend-aware). Why: Reschedule in one click without typing a date.
+- **Quick date edit** — What: Click a row's **Start** or **Due** cell to open the inline date editor. Alongside `Today`, `-1`, and `Clear`, a **From today** row offers `+1 +2 +3 +4 +5 +6 +7 +10 +14 +21 +30 +60 +90` buttons that set the date to that many days from today (weekend-aware). The same editor opens from the Item Editor's Dates tab — see **Dates** above. Why: Reschedule in one click without typing a date.
 - **Push** — What: Moves start/due dates forward by 1 day using weekend settings. Why: Reschedule quickly.
 
 Completion feedback:
