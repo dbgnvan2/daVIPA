@@ -133,12 +133,14 @@ def test_esdf1_dismissing_the_dialog_is_a_cancel_not_a_clear():
 def test_esdf1_the_window_close_button_runs_cancel(monkeypatch):
     """ESD-F1 -- the WM_DELETE_WINDOW handler is this dialog's own cancel.
 
-    Without the registration Tk's handler is a bare ``destroy`` -- measured,
-    it reads ``<id>destroy`` -- which tears the window down without passing
-    through ``cancel``. That is harmless only while the default in ``result``
-    is right, so asserting the *handler* is what keeps the two halves of the
-    fix independent: the dialog stops reporting a stale answer even if someone
-    later changes the default back.
+    Without this registration the protocol is not unhandled: ``tkinter``
+    itself binds it to the widget's own ``destroy`` in ``Toplevel.__init__``
+    (tkinter/__init__.py:2701 -- measured, the query reads ``<id>destroy`` on
+    a plain Toplevel and on a CTkToplevel alike). That tears the window down
+    without passing through ``cancel``, which is harmless only while the
+    default in ``result`` is right -- so asserting the *handler* is what keeps
+    the two halves of the fix independent: the dialog stops reporting a stale
+    answer even if someone later changes the default back.
 
     ``cancel`` is patched on the class, not the instance, because the protocol
     is registered with a bound method at construction and an instance
@@ -161,6 +163,41 @@ def test_esdf1_the_window_close_button_runs_cancel(monkeypatch):
         assert ran == [True], (
             "the close button bypassed cancel: Tk's default destroy ran instead"
         )
+    finally:
+        if dialog is not None and dialog.winfo_exists():
+            dialog.destroy()
+        root.destroy()
+
+
+def test_esdf1_the_close_button_leaves_the_sentinel_behind_it():
+    """ESD-F1 -- the whole close path at once, with ``cancel`` unpatched.
+
+    The two tests above take the path apart, and neither of them runs
+    ``cancel``'s body: one reads the constructor default, the other replaces
+    ``cancel`` to watch the protocol reach it. So the assignment inside
+    ``cancel`` -- the line that decides what a dismissed dialog reports -- was
+    covered by nothing.
+
+    Measured, not argued: mutating it to ``self.result = ""`` left all eight
+    tests in this file green, while ``"" != "__cancel__"`` falls straight
+    through every consumer's guard (``today.py::edit_start_date_inline`` and
+    its two siblings) and writes the empty string into ``start_date``. The
+    second cold pass on this batch found that gap; this test closes it.
+    """
+    root = withdrawn_root(geometry=None)
+    dialog = None
+    try:
+        dialog = InlineDateDialog(root, "Edit Start Date", "2026-03-04")
+        dialog.update_idletasks()
+
+        # Exactly what the window manager does when the close button is hit.
+        dialog.tk.call("eval", dialog.protocol("WM_DELETE_WINDOW"))
+
+        assert dialog.result == "__cancel__", (
+            f"a dismissed dialog reported {dialog.result!r}: anything but the "
+            "sentinel is read by its consumers as a date to write"
+        )
+        assert not dialog.winfo_exists(), "the close button left the window up"
     finally:
         if dialog is not None and dialog.winfo_exists():
             dialog.destroy()
@@ -229,8 +266,10 @@ def test_esdm12_the_ladder_ignores_whatever_is_in_the_field():
             date.today(), 1,
             settings.include_saturday, settings.include_sunday,
         ).isoformat()
+        # No second assertion on the same value: pinning the date exactly
+        # already proves the stale 2020 in the field was ignored, and a
+        # ``startswith`` check after it could not fail on its own.
         assert dialog.entry.get() == expected
-        assert not dialog.entry.get().startswith("2020")
     finally:
         if dialog is not None:
             dialog.destroy()
