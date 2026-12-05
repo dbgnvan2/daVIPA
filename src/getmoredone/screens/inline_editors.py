@@ -55,11 +55,15 @@ class InlineDateDialog(ctk.CTkToplevel):
         # ESD-F1 -- the sentinel is the DEFAULT, and the window-manager close
         # button goes through ``cancel``.
         #
-        # ``result`` defaulted to None, which every consumer reads as Clear,
-        # and neither this class nor CustomTkinter's CTkToplevel registered a
-        # WM_DELETE_WINDOW protocol -- so Tk's default destroyed the window and
-        # left the default standing. Dismissing the dialog with the title-bar
-        # close button therefore *cleared the date*: on a list screen
+        # ``result`` defaulted to None, which every consumer reads as Clear.
+        # The close button was not unhandled: ``tkinter.Toplevel.__init__``
+        # registers WM_DELETE_WINDOW against the widget's own ``destroy``
+        # (CPython 3.11 tkinter/__init__.py:2701 -- measured, the query returns
+        # ``<id>destroy``, and CustomTkinter adds no registration of its own;
+        # only CTkInputDialog does). So the window went down without passing
+        # through ``cancel``, leaving the default standing. Dismissing the
+        # dialog with the title-bar close button therefore *cleared the date*:
+        # on a list screen
         # ``reschedule_item(item_id, None, ...)`` wrote NULL to the row and
         # filed a reschedule_history entry attributing the clear to the user,
         # with no undo (``today.py::edit_start_date_inline`` and its two
