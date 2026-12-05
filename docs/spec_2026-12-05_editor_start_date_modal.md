@@ -1,0 +1,134 @@
+# Spec and plan: the Item Editor opens the Edit Start Date modal (ESD)
+
+Date: 2026-12-05. Status: **plan, awaiting approval. No code written.**
+
+## What was asked
+
+> Use the SAME Edit Start Date modal while editing an Action Item (edit screen)
+> that is used on the Action Item listing when you click on start Date. The
+> modal is named "edit start date". Add 21, 30, 60 and 90 to the list (days).
+
+## What is there now
+
+The modal is `InlineDateDialog`
+(`src/getmoredone/screens/inline_editors.py:20`). Today, Upcoming and All Items
+each build it as `InlineDateDialog(self, "Edit Start Date", item.start_date)`
+from a `<Button-1>` binding on the row's Start Date label
+(`today.py:608`, `upcoming.py:433`, `all_items.py:379`). It holds an entry, a
+`Today` / `-1` / `Clear` row, the "From today:" ladder from
+`TODAY_OFFSET_BUTTONS = [1, 2, 3, 4, 5, 6, 7, 10, 14]`, and Save / Cancel. Each
+ladder button calls `set_today(N)`, which is weekend-aware via
+`increment_date`.
+
+The Item Editor's Dates tab does not use it. Its Start row
+(`item_editor.py:531-537`) is a typable `CTkEntry` plus `-`, `+` and `T`
+buttons, with `<FocusOut>` bound to `validate_and_adjust_due_date`.
+
+## Decisions taken (user, 2026-12-05)
+
+- **Opening gesture: a new 📅 button after `T`.** The listing opens the modal by
+  clicking the Start Date *label*; the editor's Start field is a typable entry,
+  so the same binding would cost typing in place. The entry, `-`, `+` and `T`
+  all stay exactly as they are (`docs/AGENT_UI_REGRESSION_POLICY.md`).
+- **The ladder is shared, so all four offsets land everywhere.** Start and Due,
+  on Today, Upcoming and All Items, and now the editor. No per-dialog ladder
+  argument.
+
+## Acceptance criteria
+
+Every criterion names the automated test that verifies it. Test files:
+`tests/test_inline_date_offsets.py` (exists, extended) and
+`tests/test_editor_start_date_modal.py` (new).
+
+### ESD-M1 — the shared ladder gains 21, 30, 60 and 90
+
+| ID | Criterion | Verified by |
+|---|---|---|
+| ESD-M1.1 | `TODAY_OFFSET_BUTTONS == [1, 2, 3, 4, 5, 6, 7, 10, 14, 21, 30, 60, 90]` | `test_inline_date_offsets.py::test_esdm11_the_ladder_is_the_thirteen_requested_offsets` (replaces `test_offset_ladder_constant`) |
+| ESD-M1.2 | The dialog draws a `+N` button for every entry in the ladder, and `set_today(N)` for each of 21, 30, 60 and 90 equals `increment_date(today, N, ...)` — weekend-aware, like the existing rungs | `::test_esdm12_every_rung_sets_a_weekend_aware_date` |
+| ESD-M1.3 | The dialog is wide enough for thirteen rungs: the offsets row's `winfo_reqwidth()` is no greater than the dialog's declared width | `::test_esdm13_the_ladder_fits_inside_the_dialog` |
+
+ESD-M1.3 is the one criterion with a code consequence that is not yet decided:
+the dialog is declared `600x175`. Thirteen rungs at width 34 plus padding and
+the "From today:" label measure close to that. If the assertion fails the
+geometry goes to `640x175` — a widening, which changes no control.
+
+### ESD-M2 — the editor opens that same modal for Start
+
+| ID | Criterion | Verified by |
+|---|---|---|
+| ESD-M2.1 | The Start row holds a new 📅 button, **and** still holds the entry and the `-`, `+`, `T` buttons it holds now | `test_editor_start_date_modal.py::test_esdm21_the_start_row_gains_a_button_and_loses_none` |
+| ESD-M2.2 | Pressing it builds an `InlineDateDialog` titled exactly `Edit Start Date`, seeded with the entry's current text | `::test_esdm22_the_button_opens_the_named_modal_seeded_from_the_field` |
+| ESD-M2.3 | Saving a date writes it into `start_date_entry`, and writes nothing to the database — the editor's own Save is still the only writer, so the editor's Cancel discards it | `::test_esdm23_a_saved_date_reaches_the_field_and_not_the_database` |
+| ESD-M2.4 | Cancelling (`result == "__cancel__"`) leaves the entry byte-for-byte as it was | `::test_esdm24_cancel_changes_nothing` |
+| ESD-M2.5 | Clearing (`result is None`) empties the entry | `::test_esdm25_clear_empties_the_field` |
+| ESD-M2.6 | After a date reaches the field, the editor's due-date rule runs — the same `validate_and_adjust_due_date` that `<FocusOut>` and `set_date` already call, so a blank or earlier Due is pulled up to the new Start | `::test_esdm26_the_due_date_rule_runs_after_the_modal` |
+
+### ESD-M3 — the record
+
+| ID | Criterion | Verified by |
+|---|---|---|
+| ESD-M3.1 | `docs/USER_GUIDE.md` says the editor's Start field has the 📅 button and what it opens, and the ladder's offsets are stated wherever it lists them | `tools/agents/check_docs_sync.py` (PASS), read in review |
+| ESD-M3.2 | `CHANGELOG.md` `[Unreleased]` carries both halves | read in review |
+
+### Not code-testable
+
+- **ESD-H1 — the modal reads right on screen from the editor**: that it opens
+  centred over the editor rather than behind it, that thirteen rungs do not
+  crowd, that the 📅 glyph renders on this machine's font. A withdrawn window
+  cannot answer any of these. **Human review**: the manual walk below, by the
+  user, after a restart. No automated test is proposed, and none will be
+  claimed.
+
+## Implementation order
+
+1. **ESD-M1** — `inline_editors.py`: the constant, and the geometry only if
+   ESD-M1.3 fails. Then `tests/test_inline_date_offsets.py`: rewrite the
+   ladder-constant test, add the two new ones, and correct the file's docstring,
+   which still says "+1..+14" and cites "Enhancement 2 / AC6".
+2. **ESD-M2** — `item_editor.py`: import `InlineDateDialog`, add the button and
+   a `open_start_date_dialog` method, then `tests/test_editor_start_date_modal.py`.
+   Depends on nothing in step 1; ordered second so the ladder the editor shows
+   is already the final one.
+3. **ESD-M3** — docs, last, per the one-batch-at-a-time rule about shared doc
+   regions.
+
+Commits: src, then tests, then docs, separately — `AGENTS.md`.
+
+## Adjacent issues found, not fixed
+
+1. **The editor's `T` is not weekend-aware and its `+` is.**
+   `item_editor.set_date` (`item_editor.py:1149`) uses
+   `date.today() + timedelta(days=offset)`; `item_editor.adjust_date` and
+   `InlineDateDialog.set_today` both use `increment_date`. So `T` and `+`
+   already disagree about weekends in the editor, before this change. This
+   change adds a third control to that row whose offsets *are* weekend-aware,
+   which makes the existing disagreement easier to notice. Out of scope: left
+   for `BACKLOG.md`.
+2. **Due Date gets no 📅 button.** Only Start was asked for. The same
+   `InlineDateDialog` already serves `Edit Due Date` on the three list screens,
+   so the editor's Due row is now the odd one out. Out of scope.
+3. **The listing opens the modal from a label click; the editor from a button.**
+   Two gestures for one modal, decided above on purpose. Recorded so it is not
+   read later as an oversight.
+
+## Effort tier
+
+**Full** (`~/.claude/standards/effort-budget.md`): `src/` and a data path —
+`start_date` feeds the due-date rule and the Weekly Tactic date normalisation.
+Tests for the change, plus one cold `learning-qa` pass over the diff.
+
+## Manual walk (after approval and implementation)
+
+Quit the running app and relaunch from source — no hot reload.
+
+1. Today → click any row's Start Date. The ladder should now read
+   `+1 +2 +3 +4 +5 +6 +7 +10 +14 +21 +30 +60 +90`. Click `+90`, Save, confirm
+   the row's Start Date moved about three months out.
+2. Open that item's editor → Dates tab → the 📅 button beside `T`. The modal
+   should open titled "Edit Start Date", seeded with the field's date.
+3. Pick `+30`, Save. The field takes the date; Due is pulled up if it was
+   blank or earlier.
+4. **Cancel the editor.** Reopen it — the Start Date must be the old one. The
+   modal writes to the field, not the database.
+5. Repeat, this time pressing the editor's Save. Reopen — the new date sticks.
