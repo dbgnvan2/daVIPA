@@ -103,6 +103,111 @@ def test_esdm13_the_ladder_fits_inside_the_dialog():
         root.destroy()
 
 
+def test_esdf1_dismissing_the_dialog_is_a_cancel_not_a_clear():
+    """ESD-F1 -- the title-bar close button must not wipe the date.
+
+    Found by the cold sweep on this batch. ``result`` defaulted to None, which
+    every consumer reads as Clear, and nothing registered a close protocol --
+    so dismissing the dialog cleared the date, and on a list screen wrote NULL
+    to the row with no undo.
+
+    The default is what does the work: an unanswered dialog has to carry the
+    sentinel, whatever tears it down.
+    """
+    root = withdrawn_root(geometry=None)
+    dialog = None
+    try:
+        dialog = InlineDateDialog(root, "Edit Start Date", "2026-03-04")
+        dialog.update_idletasks()
+
+        assert dialog.result == "__cancel__", (
+            "an unanswered date dialog reports None, and its consumers read "
+            "None as Clear -- so dismissing it clears the date"
+        )
+    finally:
+        if dialog is not None and dialog.winfo_exists():
+            dialog.destroy()
+        root.destroy()
+
+
+def test_esdf1_the_window_close_button_runs_cancel(monkeypatch):
+    """ESD-F1 -- the WM_DELETE_WINDOW handler is this dialog's own cancel.
+
+    Without the registration Tk's handler is a bare ``destroy`` -- measured,
+    it reads ``<id>destroy`` -- which tears the window down without passing
+    through ``cancel``. That is harmless only while the default in ``result``
+    is right, so asserting the *handler* is what keeps the two halves of the
+    fix independent: the dialog stops reporting a stale answer even if someone
+    later changes the default back.
+
+    ``cancel`` is patched on the class, not the instance, because the protocol
+    is registered with a bound method at construction and an instance
+    attribute set afterwards would not be the thing Tk calls. Asserting
+    truthiness of ``protocol(...)`` instead would be vacuous -- it is truthy
+    without the fix.
+    """
+    ran = []
+    monkeypatch.setattr(InlineDateDialog, "cancel", lambda self: ran.append(True))
+
+    root = withdrawn_root(geometry=None)
+    dialog = None
+    try:
+        dialog = InlineDateDialog(root, "Edit Start Date", "2026-03-04")
+        dialog.update_idletasks()
+
+        # Exactly what the window manager does when the close button is hit.
+        dialog.tk.call("eval", dialog.protocol("WM_DELETE_WINDOW"))
+
+        assert ran == [True], (
+            "the close button bypassed cancel: Tk's default destroy ran instead"
+        )
+    finally:
+        if dialog is not None and dialog.winfo_exists():
+            dialog.destroy()
+        root.destroy()
+
+
+def test_esdf1_clear_then_save_still_clears():
+    """ESD-F1 -- making the sentinel the default must not break real Clear.
+
+    Clear empties the entry and Save is what commits it as None. If the
+    default sentinel had been left in place by that path, Clear would have
+    become unreachable -- the opposite failure, and just as quiet.
+    """
+    root = withdrawn_root(geometry=None)
+    dialog = None
+    try:
+        dialog = InlineDateDialog(root, "Edit Start Date", "2026-03-04")
+        dialog.update_idletasks()
+
+        dialog.clear()
+        dialog.save()
+
+        assert dialog.result is None
+    finally:
+        if dialog is not None and dialog.winfo_exists():
+            dialog.destroy()
+        root.destroy()
+
+
+def test_esdf1_saving_a_date_still_reports_it():
+    """ESD-F1 -- and the ordinary path is untouched."""
+    root = withdrawn_root(geometry=None)
+    dialog = None
+    try:
+        dialog = InlineDateDialog(root, "Edit Start Date", None)
+        dialog.update_idletasks()
+
+        dialog._set_entry_value("2026-06-15")
+        dialog.save()
+
+        assert dialog.result == "2026-06-15"
+    finally:
+        if dialog is not None and dialog.winfo_exists():
+            dialog.destroy()
+        root.destroy()
+
+
 def test_esdm12_the_ladder_ignores_whatever_is_in_the_field():
     """ESD-M1.2 -- a rung is today-relative, not entry-relative.
 
