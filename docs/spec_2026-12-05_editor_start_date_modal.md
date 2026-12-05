@@ -98,9 +98,13 @@ Commits: src, then tests, then docs, separately — `AGENTS.md`.
 ## ESD-F1 — found by the cold sweep, fixed in this batch
 
 **Dismissing the modal cleared the date.** `InlineDateDialog.__init__` set
-`self.result = None` and registered no `WM_DELETE_WINDOW` protocol, and
-CustomTkinter's `CTkToplevel` registers none either — Tk's own handler is a
-bare destroy (measured: `<id>destroy`). Every consumer reads `None` as Clear.
+`self.result = None` and registered no `WM_DELETE_WINDOW` protocol of its own.
+The close button was not unhandled, though: `tkinter.Toplevel.__init__`
+registers that protocol against the widget's own `destroy`
+(`tkinter/__init__.py:2701`; measured, the query returns `<id>destroy`, on a
+plain `Toplevel` and on a `CTkToplevel` alike — CustomTkinter adds nothing,
+only `CTkInputDialog` does). So the window went down without passing through
+`cancel`, and the default stood. Every consumer reads `None` as Clear.
 So closing the dialog with the title-bar close button cleared the Start Date:
 on a list screen `reschedule_item(item_id, None, ...)` wrote NULL to the row
 *and* filed a `reschedule_history` entry attributing the clear to the user,

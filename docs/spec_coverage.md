@@ -2707,3 +2707,46 @@ One behaviour moved with it: `on_dialog_close` fires `on_close_callback`
 before the pop-outs close rather than after. That method saves nothing and only
 refreshes the list behind the editor, so the order does not matter; it is
 recorded because it changed.
+
+## The editor opens the Edit Start Date modal, and the ladder reaches 90 (ESD, 2026-12-05)
+
+Spec: `docs/spec_2026-12-05_editor_start_date_modal.md`.
+`IDO` = `tests/test_inline_date_offsets.py`; `ESD` = `tests/test_editor_start_date_modal.py`.
+
+| ID | Criterion | Status | Where | Proof |
+|---|---|---|---|---|
+| **ESD-M1.1** | the ladder is `[1,2,3,4,5,6,7,10,14,21,30,60,90]` | done | `screens/inline_editors.py::TODAY_OFFSET_BUTTONS` | `IDO::test_esdm11_the_ladder_is_the_thirteen_requested_offsets` |
+| **ESD-M1.2** | a button per rung, each setting a weekend-aware today + N | done | `inline_editors.py::InlineDateDialog.set_today` (unchanged; via `increment_date`) | `IDO::test_esdm12_every_rung_sets_a_weekend_aware_date`, `IDO::test_esdm12_the_ladder_ignores_whatever_is_in_the_field` |
+| **ESD-M1.3** | the offsets row fits inside the dialog | done | `inline_editors.py::DATE_DIALOG_WIDTH_PX = 640` | `IDO::test_esdm13_the_ladder_fits_inside_the_dialog` |
+| **ESD-M2.1** | the Start row gains the button and loses nothing | done | `screens/item_editor.py::_setup_dates_tab` (`btn_start_date_modal`) | `ESD::test_esdm21_the_start_row_gains_a_button_and_loses_none`, `ESD::test_esdm21_the_due_row_is_left_alone`, `tests/test_ui_presence.py::test_item_editor_ui_elements_presence` |
+| **ESD-M2.2** | it opens the modal titled `Edit Start Date`, seeded from the field | done | `item_editor.py::open_start_date_dialog` | `ESD::test_esdm22_the_button_opens_the_named_modal_seeded_from_the_field`, `ESD::test_esdm22_an_empty_field_seeds_the_modal_with_nothing` |
+| **ESD-M2.3** | a saved date reaches the field and not the database | done | `item_editor.py::open_start_date_dialog` (no db call on that path) | `ESD::test_esdm23_a_saved_date_reaches_the_field_and_not_the_database` |
+| **ESD-M2.4** | Cancel changes nothing | done | same method, the `"__cancel__"` guard | `ESD::test_esdm24_cancel_changes_nothing` |
+| **ESD-M2.5** | Clear empties the field | done | same method, the `None` branch | `ESD::test_esdm25_clear_empties_the_field` |
+| **ESD-M2.6** | the due-date rule runs after | done | same method, `validate_and_adjust_due_date()` | `ESD::test_esdm26_the_due_date_rule_runs_after_the_modal`, `ESD::test_esdm26_a_blank_due_takes_the_new_start`, `ESD::test_esdm26_a_later_due_is_left_where_it_is` |
+| **ESD-M3.1** | USER_GUIDE states the button and the offsets | done | `docs/USER_GUIDE.md` (the Dates entry; the quick-date-edit entry) | `tools/agents/check_docs_sync.py` PASS; no test (no guard reads prose) |
+| **ESD-M3.2** | CHANGELOG `[Unreleased]` carries both halves | done | `CHANGELOG.md` | no test |
+| **ESD-F1.1** | an unanswered dialog reports `"__cancel__"`, not `None` | done | `inline_editors.py::InlineDateDialog.__init__` | `IDO::test_esdf1_dismissing_the_dialog_is_a_cancel_not_a_clear` |
+| **ESD-F1.2** | the `WM_DELETE_WINDOW` handler is the dialog's own `cancel` | done | same, `self.protocol(...)` | `IDO::test_esdf1_the_window_close_button_runs_cancel` |
+| **ESD-F1.3** | real Clear still reports `None`; Save still reports the date | done | `inline_editors.py::save` (unchanged) | `IDO::test_esdf1_clear_then_save_still_clears`, `IDO::test_esdf1_saving_a_date_still_reports_it` |
+| **ESD-H1** | the modal reads right on screen from the editor | **not done** | — | no automated test is possible: every window in this suite is withdrawn, so the glyph's rendering, the centring over the editor and the crowding of thirteen rungs cannot be measured. The user's manual walk, in the spec's last section |
+
+ESD-M1.3 is the one criterion that moved a number the plan had left open.
+Thirteen rungs measure 568px, and a 600px window leaves 580. Twelve pixels is
+not a margin when font metrics differ by platform and CI renders on Linux,
+where the measurement could not be taken, so the dialog is 640. It removes no
+control.
+
+ESD-F1 was not in the approved plan. It is the cold sweep's high-severity
+finding on this batch, fixed inside it rather than filed because the batch
+added a fourth consumer of the tri-state `result` that the hole ran through.
+Two of that sweep's three findings were *not* fixed: `BACKLOG.md` `ESD-A1`
+(`InlinePriorityDialog` has the same missing protocol, and its consumers
+subscript `result`, so a dismissal is a `TypeError`) and `ESD-A2` (the editor's
+Save does not move a Weekly Tactic's week range; a list row's Start edit does).
+
+One assertion in this batch was found vacuous and replaced. ESD-F1.2 first
+asserted that `protocol("WM_DELETE_WINDOW")` was truthy, which it is without
+the fix — Tk's own handler measures as `<id>destroy`. The mutation that dropped
+the registration stayed green, which is how it was caught; the test now patches
+`cancel` on the class and asserts it runs.
