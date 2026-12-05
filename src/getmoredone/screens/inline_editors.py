@@ -14,7 +14,31 @@ from ..theme import button_style
 # Quick "days from today" offsets shown below the date field. Each button sets
 # the date to today + N (weekend-aware). Kept here as config rather than inline
 # literals so the ladder is easy to adjust.
-TODAY_OFFSET_BUTTONS = [1, 2, 3, 4, 5, 6, 7, 10, 14]
+#
+# ESD-M1.1 -- 21, 30, 60 and 90 joined on 2026-12-05. One shared ladder, so
+# they reach Start and Due on Today, Upcoming and All Items, and the Item
+# Editor's own button, at once.
+# Spec:  docs/spec_2026-12-05_editor_start_date_modal.md#esd-m1
+# Tests: tests/test_inline_date_offsets.py::test_esdm11_the_ladder_is_the_thirteen_requested_offsets
+TODAY_OFFSET_BUTTONS = [1, 2, 3, 4, 5, 6, 7, 10, 14, 21, 30, 60, 90]
+
+# The dialog's width, named so a test can ask whether the ladder fits inside it
+# rather than parsing a geometry string. A rung past the right edge is simply
+# unclickable.
+#
+# ESD-M1.3: 600 while the ladder stopped at +14. Thirteen rungs measure 568px
+# on this machine, which cleared the 580px a 600px window leaves -- by 12px.
+# That is not a margin: font metrics differ by platform, CI renders on Linux,
+# and the measurement that mattered was one nobody could take there. 640 buys
+# 52px and removes no control, so the ladder is not one font substitution away
+# from losing its last rung.
+# Spec:  docs/spec_2026-12-05_editor_start_date_modal.md#esd-m1
+# Tests: tests/test_inline_date_offsets.py::test_esdm13_the_ladder_fits_inside_the_dialog
+DATE_DIALOG_WIDTH_PX = 640
+
+# One rung's width, and the padding ``pack`` puts either side of it.
+OFFSET_BUTTON_WIDTH_PX = 34
+OFFSET_BUTTON_PAD_PX = 1
 
 
 class InlineDateDialog(ctk.CTkToplevel):
@@ -23,7 +47,7 @@ class InlineDateDialog(ctk.CTkToplevel):
     def __init__(self, parent, title: str, initial_date: Optional[str]):
         super().__init__(parent)
         self.title(title)
-        self.geometry("600x175")
+        self.geometry(f"{DATE_DIALOG_WIDTH_PX}x175")
         self.resizable(False, False)
         self.transient(parent)
         self.grab_set()
@@ -43,14 +67,15 @@ class InlineDateDialog(ctk.CTkToplevel):
         ctk.CTkButton(row, text="Clear", width=60, **button_style("secondary"), command=self.clear).pack(side="left", padx=3)
 
         # Days-from-today ladder: each button sets the date to today + N.
-        offsets = ctk.CTkFrame(self, fg_color="transparent")
-        offsets.pack(fill="x", padx=10, pady=(0, 6))
-        ctk.CTkLabel(offsets, text="From today:").pack(side="left", padx=(0, 4))
+        # Held on self so ESD-M1.3 can measure the row rather than guess at it.
+        self.offsets_row = ctk.CTkFrame(self, fg_color="transparent")
+        self.offsets_row.pack(fill="x", padx=10, pady=(0, 6))
+        ctk.CTkLabel(self.offsets_row, text="From today:").pack(side="left", padx=(0, 4))
         for days in TODAY_OFFSET_BUTTONS:
             ctk.CTkButton(
-                offsets, text=f"+{days}", width=34,
+                self.offsets_row, text=f"+{days}", width=OFFSET_BUTTON_WIDTH_PX,
                 command=lambda d=days: self.set_today(d),
-            ).pack(side="left", padx=1)
+            ).pack(side="left", padx=OFFSET_BUTTON_PAD_PX)
 
         actions = ctk.CTkFrame(self, fg_color="transparent")
         actions.pack(fill="x", padx=10, pady=(4, 10))

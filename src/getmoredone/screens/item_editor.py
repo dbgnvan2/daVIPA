@@ -25,6 +25,7 @@ from ..color_contrast import pick_text_color
 from ..date_utils import increment_date
 from ..paths import app_data_dir_path
 from ..theme import button_style, combo_box_style, semantic_colors, status_text_color
+from .inline_editors import InlineDateDialog
 from .item_editor_contacts import ItemEditorContactsMixin
 from .item_editor_form import ItemEditorFormMixin
 from .item_editor_notes import ItemEditorNotesMixin
@@ -534,6 +535,13 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         ctk.CTkButton(f, text="-", width=28, command=lambda: self.adjust_date(self.start_date_entry, -1)).pack(side="left", padx=1)
         ctk.CTkButton(f, text="+", width=28, command=lambda: self.adjust_date(self.start_date_entry, 1)).pack(side="left", padx=1)
         ctk.CTkButton(f, text="T", width=28, command=lambda: self.set_date(self.start_date_entry, 0)).pack(side="left", padx=1)
+        # ESD-M2.1 -- the same Edit Start Date modal the three list screens
+        # open from a row's Start Date label. A button rather than a click
+        # binding on the entry: the entry is typed into, and <Button-1> on it
+        # would have cost that.
+        self.btn_start_date_modal = ctk.CTkButton(
+            f, text="\U0001F4C5", width=28, command=self.open_start_date_dialog)
+        self.btn_start_date_modal.pack(side="left", padx=1)
         self.start_date_entry.bind("<FocusOut>", lambda e: self.validate_and_adjust_due_date())
         r += 1
 
@@ -1146,6 +1154,44 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             # Invalid due date format, set it to start date
             self.due_date_entry.delete(0, "end")
             self.due_date_entry.insert(0, start_text)
+
+    def open_start_date_dialog(self):
+        """Edit Start with the modal the list screens use.
+
+        Purpose: ESD-M2 -- one date editor for Start, wherever it is edited.
+                 Today, Upcoming and All Items open this same
+                 ``InlineDateDialog`` from a row's Start Date label; the editor
+                 had its own `-`/`+`/`T` row and no modal at all, so its
+                 offsets stopped at one day.
+        Spec:    docs/spec_2026-12-05_editor_start_date_modal.md#esd-m2
+        Tests:   tests/test_editor_start_date_modal.py
+
+        The result reaches the **entry**, never the database (ESD-M2.3). The
+        editor's own Save is still the only writer, so Cancel on the editor
+        discards whatever was picked here -- the list screens write straight
+        through because there is no Save behind them, and that difference is
+        the reason this does not call ``reschedule_item``.
+        """
+        self.error_label.configure(text="")
+
+        current = self.start_date_entry.get().strip()
+        dialog = InlineDateDialog(self, "Edit Start Date", current or None)
+        self.wait_window(dialog)
+
+        # ESD-M2.4 -- Cancel is its own result, distinct from Clear's None.
+        if dialog.result == "__cancel__":
+            return
+
+        # ESD-M2.5 -- None is Clear, and empties the field.
+        self.start_date_entry.delete(0, "end")
+        if dialog.result:
+            self.start_date_entry.insert(0, dialog.result)
+
+        # ESD-M2.6 -- the same rule <FocusOut> and set_date already run, so a
+        # blank or earlier Due is pulled up to the new Start. Skipped on a
+        # cleared Start, because the rule reads Start and returns on a blank
+        # one anyway.
+        self.validate_and_adjust_due_date()
 
     def set_date(self, entry_widget, offset_days: int):
         """Set date field to today + offset_days."""
