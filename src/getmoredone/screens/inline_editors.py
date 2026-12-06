@@ -187,7 +187,23 @@ class InlinePriorityDialog(ctk.CTkToplevel):
         self.transient(parent)
         self.grab_set()
 
-        self.result = None
+        # ESD-A1 -- the same two lines InlineDateDialog took for ESD-F1, for
+        # the same reason: ``tkinter.Toplevel.__init__`` registers
+        # WM_DELETE_WINDOW against the widget's own ``destroy``
+        # (tkinter/__init__.py:2701), so the title-bar close button tore this
+        # window down without passing through ``cancel`` and left the default
+        # standing. Here the default was None while all three consumers guard
+        # on ``== "__cancel__"`` and then subscript, so a dismissal reached
+        # ``None["importance"]`` -- a TypeError raised inside a Tk callback,
+        # where the user sees nothing at all (``today.py::edit_priority_inline``
+        # and its two siblings in upcoming.py and all_items.py).
+        #
+        # Fixed one batch after its sibling, which is the shape P5 warns about:
+        # the pattern applied to some instances of a class and not others.
+        # Spec:  docs/spec_2026-12-05_editor_start_date_modal.md#esd-a1
+        # Tests: tests/test_inline_priority_dismissal.py
+        self.result = "__cancel__"
+        self.protocol("WM_DELETE_WINDOW", self.cancel)
         self.item = item
 
         form = ctk.CTkFrame(self)
