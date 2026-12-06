@@ -129,6 +129,46 @@ It is truthy without the fix, so the assertion was vacuous and the mutation
 that dropped the line stayed green. It asserts the handler runs `cancel` now,
 which is the thing the line actually buys.
 
+## ESD-A1 — the same hole in the priority popup, fixed on the user's go-ahead
+
+Not part of this batch's approved scope. Filed by the first cold sweep,
+confirmed by the second, and then fixed because the user said to.
+
+`InlinePriorityDialog` is two classes below `InlineDateDialog` in the same
+file and had the identical pair of defects: `self.result = None` as the
+constructor default, and no `WM_DELETE_WINDOW` protocol of its own, so
+`tkinter.Toplevel.__init__`'s binding of the widget's `destroy` took the
+window down without passing through `cancel`.
+
+The consequence differs from ESD-F1's, and is worse. All three consumers —
+`today.py::edit_priority_inline`, `upcoming.py` and `all_items.py` — guard on
+`== "__cancel__"` and then subscript `result` four times. So a dismissal did
+not quietly write a wrong value; it reached `None["importance"]` and raised
+`TypeError` inside a Tk callback. Tk prints that to stderr and continues, so
+what the user saw was a row that did not change, with nothing to say why.
+
+The fix is the same two lines, in `InlinePriorityDialog.__init__`.
+
+| ID | Criterion | Verified by |
+|---|---|---|
+| ESD-A1.1 | An unanswered priority dialog reports `"__cancel__"`, not `None` | `tests/test_inline_priority_dismissal.py::test_esda1_an_unanswered_dialog_reports_the_sentinel` |
+| ESD-A1.2 | The `WM_DELETE_WINDOW` handler is the dialog's own `cancel` | `::test_esda1_the_window_close_button_runs_cancel` |
+| ESD-A1.3 | The close path, walked end to end with `cancel` unpatched, leaves the sentinel and takes the window down | `::test_esda1_the_close_button_leaves_the_sentinel_behind_it` |
+| ESD-A1.4 | Save still reports the four factors as a mapping, so the consumers can still subscript past the guard | `::test_esda1_saving_still_reports_the_four_factors` |
+| ESD-A1.5 | A dismissal leaves the row alone instead of raising — the real consumer, fed the real default | `::test_esda1_a_dismissed_dialog_leaves_the_row_alone` |
+
+ESD-A1.3 exists because of what the second cold pass found in ESD-F1: the
+default test and the wiring test between them never run `cancel`'s body, so
+mutating its assignment survived both. ESD-A1.5 exists because neither a
+dialog test nor a consumer test alone catches this bug — it reads the default
+off a real dialog and feeds that to the real `edit_priority_inline`, so
+reverting the default reddens it as the same `TypeError` the user met.
+
+Mutations, each reddening only the test that names it: the default back to
+`None` (two red, ESD-A1.1 and ESD-A1.5), the protocol line dropped
+(ESD-A1.2), `cancel`'s assignment changed (ESD-A1.3), and `save`'s factor
+mapping altered (ESD-A1.4).
+
 ## Adjacent issues found, not fixed
 
 1. **The editor's `T` is not weekend-aware and its `+` is.**
@@ -145,11 +185,10 @@ which is the thing the line actually buys.
 3. **The listing opens the modal from a label click; the editor from a button.**
    Two gestures for one modal, decided above on purpose. Recorded so it is not
    read later as an oversight.
-4. **`InlinePriorityDialog` has the hole `InlineDateDialog` just lost** —
-   `BACKLOG.md` `ESD-A1`. Same file, same missing protocol, and its consumers
-   subscript `result` directly, so a dismissal is a `TypeError` rather than a
-   silent clear. One line, left out because it is sideways of this batch.
-   High severity.
+4. **`InlinePriorityDialog` had the hole `InlineDateDialog` just lost** —
+   was `BACKLOG.md` `ESD-A1`, **now fixed**, see the ESD-A1 section below. It
+   was left out of the batch because it is sideways of it, and taken up on the
+   user's explicit go-ahead once the second cold pass confirmed it.
 5. **The editor's Save does not move a Weekly Tactic's week range; a list
    row's Start edit does** — `BACKLOG.md` `ESD-A2`. Pre-existing for typing and
    for `-`/`+`/`T`; this batch's button makes the two gestures look like one.

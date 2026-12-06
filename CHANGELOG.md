@@ -7,7 +7,7 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed — closing a date editor no longer clears the date (2026-12-05)
+### Fixed — closing a dialog no longer destroys what it was editing (2026-12-05)
 
 - **Dismissing the Start or Due date editor with the window's close button
   cleared the date.** Only the Cancel button cancelled; the close button was
@@ -16,6 +16,11 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   had cleared it, and no undo. Closing the window now does exactly what Cancel
   does, on every surface that opens it. Found by the review sweep on the change
   below, before it shipped.
+- **Closing the Priority Factors popup the same way raised an error and did
+  nothing.** The Cancel button cancelled; the window's close button fell
+  through into code that expected an answer, so the item's priority was left
+  unchanged with no message — the failure went to the log. Closing the window
+  now cancels, like the button (`ESD-A1`).
 
 ### Added — longer date offsets, and the Start Date editor in the Item Editor (2026-12-05)
 

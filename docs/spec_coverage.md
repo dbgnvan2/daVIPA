@@ -2711,7 +2711,7 @@ recorded because it changed.
 ## The editor opens the Edit Start Date modal, and the ladder reaches 90 (ESD, 2026-12-05)
 
 Spec: `docs/spec_2026-12-05_editor_start_date_modal.md`.
-`IDO` = `tests/test_inline_date_offsets.py`; `ESD` = `tests/test_editor_start_date_modal.py`.
+`IDO` = `tests/test_inline_date_offsets.py`; `ESD` = `tests/test_editor_start_date_modal.py`; `IPD` = `tests/test_inline_priority_dismissal.py`.
 
 | ID | Criterion | Status | Where | Proof |
 |---|---|---|---|---|
@@ -2729,6 +2729,11 @@ Spec: `docs/spec_2026-12-05_editor_start_date_modal.md`.
 | **ESD-F1.1** | an unanswered dialog reports `"__cancel__"`, not `None` | done | `inline_editors.py::InlineDateDialog.__init__` | `IDO::test_esdf1_dismissing_the_dialog_is_a_cancel_not_a_clear` |
 | **ESD-F1.2** | the `WM_DELETE_WINDOW` handler is the dialog's own `cancel` | done | same, `self.protocol(...)` | `IDO::test_esdf1_the_window_close_button_runs_cancel` |
 | **ESD-F1.3** | real Clear still reports `None`; Save still reports the date | done | `inline_editors.py::save` (unchanged) | `IDO::test_esdf1_clear_then_save_still_clears`, `IDO::test_esdf1_saving_a_date_still_reports_it` |
+| **ESD-A1.1** | an unanswered priority dialog reports `"__cancel__"`, not `None` | done | `inline_editors.py::InlinePriorityDialog.__init__` | `IPD::test_esda1_an_unanswered_dialog_reports_the_sentinel` |
+| **ESD-A1.2** | its `WM_DELETE_WINDOW` handler is the dialog's own `cancel` | done | same, `self.protocol(...)` | `IPD::test_esda1_the_window_close_button_runs_cancel` |
+| **ESD-A1.3** | the close path end to end, `cancel` unpatched | done | `inline_editors.py::InlinePriorityDialog.cancel` | `IPD::test_esda1_the_close_button_leaves_the_sentinel_behind_it` |
+| **ESD-A1.4** | Save still reports the four factors as a mapping | done | `InlinePriorityDialog.save` (unchanged) | `IPD::test_esda1_saving_still_reports_the_four_factors` |
+| **ESD-A1.5** | a dismissal leaves the row alone instead of raising | done | `today.py::edit_priority_inline` (unchanged guard) + the new default | `IPD::test_esda1_a_dismissed_dialog_leaves_the_row_alone` |
 | **ESD-H1** | the modal reads right on screen from the editor | **not done** | — | no automated test is possible: every window in this suite is withdrawn, so the glyph's rendering, the centring over the editor and the crowding of thirteen rungs cannot be measured. The user's manual walk, in the spec's last section |
 
 ESD-M1.3 is the one criterion that moved a number the plan had left open.
@@ -2740,10 +2745,13 @@ control.
 ESD-F1 was not in the approved plan. It is the cold sweep's high-severity
 finding on this batch, fixed inside it rather than filed because the batch
 added a fourth consumer of the tri-state `result` that the hole ran through.
-Two of that sweep's three findings were *not* fixed: `BACKLOG.md` `ESD-A1`
-(`InlinePriorityDialog` has the same missing protocol, and its consumers
-subscript `result`, so a dismissal is a `TypeError`) and `ESD-A2` (the editor's
-Save does not move a Weekly Tactic's week range; a list row's Start edit does).
+ESD-A1 is the same hole in `InlinePriorityDialog`, where the consumers
+subscript `result` and so a dismissal was a `TypeError` rather than a silent
+clear. It was filed rather than fixed, being sideways of the batch, and then
+fixed on the user's explicit go-ahead once the second cold pass confirmed it —
+which is why its criteria sit in this table under a batch that did not plan
+them. `ESD-A2` (the editor's Save does not move a Weekly Tactic's week range;
+a list row's Start edit does) is still open in `BACKLOG.md`.
 
 One assertion in this batch was found vacuous and replaced. ESD-F1.2 first
 asserted that `protocol("WM_DELETE_WINDOW")` was truthy, which it is without

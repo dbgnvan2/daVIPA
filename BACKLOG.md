@@ -25,22 +25,11 @@ features, and the long-standing bugs, requests and user stories at the end.
 
 ## Follow-ups from the Start Date modal batch (filed 2026-12-05)
 
-Spec: `docs/spec_2026-12-05_editor_start_date_modal.md`. Both came out of that
-batch's cold sweep; the third finding, dismissal clearing the date, was fixed
-in the batch as `ESD-F1`.
-
-- **ESD-A1 — `InlinePriorityDialog` has the hole `InlineDateDialog` just lost.**
-  `src/getmoredone/screens/inline_editors.py:241` registers no
-  `WM_DELETE_WINDOW` protocol and leaves `self.result = None`, and all three
-  consumers (`today.py:809`, `upcoming.py:603`, `all_items.py:522`) do
-  `dialog.result["importance"]` after checking only for `"__cancel__"`. So
-  dismissing the Priority Factors popup with the title-bar close button raises
-  `TypeError: 'NoneType' object is not subscriptable` inside the Tk callback —
-  visible in `app.log` and nowhere the user looks. One line fixes it, the same
-  line `ESD-F1` added to its sibling in the same file. Not taken into that
-  batch because it is sideways of it (`CLAUDE.md`, one hop) and nothing in the
-  batch touches priority. **High severity: it is a crash on an ordinary
-  gesture.**
+Spec: `docs/spec_2026-12-05_editor_start_date_modal.md`. They came out of that
+batch's cold sweeps. Two are closed and filed to
+`docs/unused-docs/backlog_archive_2026-12-05.md`: `ESD-F1`, dismissal clearing
+the date, fixed inside the batch, and `ESD-A1`, the same hole in
+`InlinePriorityDialog`, fixed straight after it. `ESD-A2` is what is left.
 
 - **ESD-A2 — the editor's Save does not move a Weekly Tactic's week range;
   a list row's Start edit does.** `reschedule_item` has a branch for
