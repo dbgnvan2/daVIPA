@@ -28,7 +28,7 @@ for _entry in (str(_ROOT), str(_ROOT / "src")):
 
 import pytest  # noqa: E402
 
-from getmoredone.models import Contact  # noqa: E402
+from getmoredone.models import ActionItem, Contact  # noqa: E402
 
 from tests.weekly_tactic_fixtures import (  # noqa: E402
     make_linked_week_item,
@@ -140,6 +140,30 @@ def test_wasm13_an_unlinked_item_syncs_nothing(vps):
 
     assert _week_action_range(db, linked.week_action_id) == before, (
         "a week item with no week_action_id moved somebody else's week action")
+
+    # The half of the guard that can fail. An ordinary item carrying a
+    # week_action_id is not hypothetical: every item
+    # vps_manager_planning.auto_create_action_items_from_steps makes gets one,
+    # and it is item_type 'daily' on a single day. Deleting the item_type half
+    # of the guard used to leave this test green while that rename collapsed
+    # the whole week onto that day (WAS-F7, found by the cold pass).
+    step = ActionItem(who="Me", title="Step 1", start_date="2026-01-22",
+                      due_date="2026-01-22",
+                      week_action_id=linked.week_action_id)
+    step_id = db.create_action_item(step)
+    saved_step = db.get_action_item(step_id)
+    assert saved_step.item_type != "week", "fixture built a week item, not a daily one"
+    assert saved_step.week_action_id == linked.week_action_id
+
+    # It has to *move*, or the changed-dates gate returns before the guard is
+    # reached and the mutation stays green.
+    saved_step.start_date = "2026-01-23"
+    saved_step.due_date = "2026-01-23"
+    assert db.update_action_item(saved_step) is True
+    assert _week_action_range(db, linked.week_action_id) == before, (
+        "rescheduling an ordinary item that carries a week_action_id moved the week")
+    assert _dates(db, linked.id) == (W1S, W1E), (
+        "rescheduling an ordinary item dragged the Weekly Tactic onto its day")
 
 
 def test_wasm14_an_unchanged_week_is_left_alone(vps):
@@ -279,7 +303,7 @@ def test_wasm25_a_save_that_fails_part_way_leaves_the_week_action_alone(vps):
 
     real_sync = type(db)._sync_week_action_range
 
-    def fail_after_the_week_action_moves(self, target):
+    def fail_after_the_week_action_moves(self, target, previous_dates):
         self.db.conn.execute(
             "UPDATE week_actions SET week_start_date = ?, week_end_date = ? WHERE id = ?",
             (W2S, W2E, target.week_action_id),
@@ -301,6 +325,159 @@ def test_wasm25_a_save_that_fails_part_way_leaves_the_week_action_alone(vps):
         "a failed save left the week action in the week it was moving to")
     assert _dates(db, item.id) == (W1S, W1E), (
         "a failed save left the item in the week it was moving to")
+
+
+def test_wasf4_a_title_only_save_does_not_revert_a_week_action_edit(vps):
+    """WAS-M2.6 — the *move* propagates, not the disagreement.
+
+    Found by the cold pass (WAS-F4). The Week Action editor writes
+    ``week_start_date``/``week_end_date`` straight to the row through
+    ``VPSManager.update_week_action`` and touches no week item, so the row and
+    its items legitimately disagree until the next save. Syncing on
+    disagreement meant the next save of *anything* on that item -- a title --
+    reverted the user's edit and returned a clean True.
+    """
+    db = vps.db_manager
+    ape = seed_ape(vps)
+    item = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Tactic")
+
+    vps.update_week_action(item.week_action_id,
+                           week_start_date=W2S, week_end_date=W2E)
+    assert _week_action_range(db, item.week_action_id) == (W2S, W2E)
+
+    fresh = db.get_action_item(item.id)
+    fresh.title = "Tactic, renamed"
+    assert db.update_action_item(fresh) is True
+
+    assert _week_action_range(db, item.week_action_id) == (W2S, W2E), (
+        "a save that changed only the title reverted the week action's own edit")
+
+
+def test_wasf5_clearing_the_dates_is_not_reported_as_an_occupied_week(vps):
+    """WAS-M2.7 — only the week index means "that week is taken".
+
+    Found by the cold pass (WAS-F5). An empty Start field reaches the save as
+    ``None`` -- ``item_editor_form.py`` maps it that way and no validator
+    requires a start date -- and a NULL into ``week_actions`` trips its NOT
+    NULL constraint. Inside the widened ``try`` that landed in the collision
+    handler, which told the user their week was occupied and named the week it
+    was "moving to" as None.
+    """
+    db = vps.db_manager
+    ape = seed_ape(vps)
+    item = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Tactic")
+
+    fresh = db.get_action_item(item.id)
+    fresh.start_date = None
+    fresh.due_date = None
+    saved = db.update_action_item(fresh)
+
+    assert db.last_week_collision is None, (
+        "clearing the dates was reported as an occupied week")
+    assert saved is True
+    assert _week_action_range(db, item.week_action_id) == (W1S, W1E), (
+        "clearing a week item's dates wrote them to its week action")
+
+
+def test_wasf6_a_sibling_that_cannot_move_back_is_reported_not_raised(vps):
+    """WAS-M2.8 — the recovery path's own failure is still a report.
+
+    Found by the cold pass (WAS-F6). When the siblings already disagree with
+    their week action, the handler's re-sync fails too: it tries to put the
+    siblings on the dates the item is keeping, and a sibling's plan element can
+    hold a tactic there. That raised out through the transaction with
+    ``last_week_collision`` still None -- the rollback kept the database
+    consistent, but every surface said nothing, and the drag loop in
+    ``screens/drag_schedule.py`` has no ``try`` around it, so the remaining
+    dragged items were abandoned and the refresh skipped.
+    """
+    db = vps.db_manager
+    ape1 = seed_ape(vps)
+    ape2 = seed_second_ape(vps)
+    mover = make_linked_week_item(vps, ape1, start=W1S, due=W1E, title="Mover")
+    sibling = make_linked_week_item(vps, ape2, start=W1S, due=W1E,
+                                    title="Sibling",
+                                    week_action_id=mover.week_action_id)
+    # The disagreement the Week Action editor and the startup normaliser can
+    # both leave behind: the sibling is not on its week action's week.
+    db.db.conn.execute(
+        "UPDATE action_items SET start_date = ?, due_date = ? WHERE id = ?",
+        (W2S, W2E, sibling.id))
+    db.db.conn.commit()
+    # Both weeks the sibling would be asked to take are occupied in its own
+    # plan element, so the move and the move back are both refused.
+    make_week_item(vps, ape2, start=W3S, due=W3E, title="Blocks W3")
+    make_week_item(vps, ape2, start=W1S, due=W1E, title="Blocks W1")
+
+    fresh = db.get_action_item(mover.id)
+    fresh.start_date, fresh.due_date = W3S, W3E
+    moved = db.update_action_item(fresh)
+
+    assert moved is False, "a refused move was reported as a clean save"
+    assert db.last_week_collision is not None, (
+        "the refusal was silent — nothing for a surface to show")
+    assert db.last_week_collision["source"] == "sibling"
+    assert (fresh.start_date, fresh.due_date) == (W1S, W1E), (
+        "the in-memory item kept dates the row does not hold")
+    assert _week_action_range(db, mover.week_action_id) == (W1S, W1E)
+    assert _dates(db, mover.id) == (W1S, W1E)
+    assert _dates(db, sibling.id) == (W2S, W2E), (
+        "a refused move wrote to the sibling anyway")
+
+
+def test_wasf5_another_constraint_is_not_dressed_up_as_an_occupied_week(vps):
+    """WAS-M2.10 — the handler reports the week index and nothing else.
+
+    The empty-dates guard above stops the one NOT NULL that was reachable, so
+    this drives the handler directly: an ``IntegrityError`` naming a different
+    constraint must come back out, not arrive at the user as "that week
+    already has a Weekly Tactic" with the real error buried in a dict field
+    nothing displays.
+    """
+    db = vps.db_manager
+    ape = seed_ape(vps)
+    item = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Tactic")
+
+    real_sync = type(db)._sync_week_action_range
+
+    def raise_another_constraint(self, target, previous_dates):
+        raise sqlite3.IntegrityError(
+            "NOT NULL constraint failed: week_actions.week_start_date")
+
+    fresh = db.get_action_item(item.id)
+    fresh.start_date, fresh.due_date = W3S, W3E
+    type(db)._sync_week_action_range = raise_another_constraint
+    try:
+        with pytest.raises(sqlite3.IntegrityError) as caught:
+            db.update_action_item(fresh)
+    finally:
+        type(db)._sync_week_action_range = real_sync
+
+    assert "NOT NULL" in str(caught.value)
+    assert db.last_week_collision is None, (
+        "a NOT NULL violation was reported to the user as an occupied week")
+
+
+def test_wasf5_the_notice_names_the_right_plan_element(vps):
+    """WAS-M2.9 — the sentence a sibling clash produces is its own.
+
+    One element cannot hold two week items in the same week, so a sibling
+    clash is always in a *different* element. The single wording sent the user
+    to check their own element's week, where they found it free.
+    """
+    from getmoredone.screens.week_collision_notice import describe_week_collision
+
+    own = describe_week_collision({"kept_start": W1S, "rejected_start": W3S,
+                                   "source": "item"})
+    sibling = describe_week_collision({"kept_start": W1S, "rejected_start": W3S,
+                                       "source": "sibling"})
+
+    assert "for this Annual Plan Element" in own
+    assert "for this Annual Plan Element" not in sibling, (
+        "a clash in another plan element was blamed on this one")
+    assert "sharing this week" in sibling
+    assert W1S in sibling and W3S in sibling
+    assert describe_week_collision(None) is None
 
 
 # ------------------------------------------------------------- WAS-M3 ------
