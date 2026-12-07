@@ -2781,6 +2781,8 @@ Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. Opened as `ESD-A2` in
 | **WAS-M2.8** | when the recovery re-sync fails too, the refusal is reported rather than raised | done | `_handle_week_collision`, the re-sync's own `except` | `WAS::test_wasf6_a_sibling_that_cannot_move_back_is_reported_not_raised` |
 | **WAS-M2.9** | a clash in another plan element is not blamed on the user's own | done | `screens/week_collision_notice.py::describe_week_collision`, the `source` branch | `WAS::test_wasf5_the_notice_names_the_right_plan_element` |
 | **WAS-M2.10** | an `IntegrityError` naming another constraint comes back out instead of becoming "that week is taken" | done | `db_manager.py::WEEK_UNIQUE_CONSTRAINT`, checked in `_handle_week_collision` | `WAS::test_wasf5_another_constraint_is_not_dressed_up_as_an_occupied_week` |
+| **WAS-M2.11** | the attribution of a refusal comes from the refusal, not from the last one | done | `db_manager.py::SiblingWeekRefused`, replacing an instance flag | `WAS::test_wasf8_a_sibling_refusal_does_not_relabel_the_next_one` |
+| **WAS-M2.12** | the Item Editor does not write "✓ Saved" over a refused week | done | `screens/item_editor.py::save_item`, the discarded return value captured | `WAS::test_wasf3_the_editor_does_not_write_saved_over_a_refused_week` |
 | **WAS-M3.1** | a linked week item rescheduled to a Wednesday snaps to its week start | done | the deleted branch skipped `_normalize_week_item_dates`; the ordinary path does not | `WAS::test_wasm31_a_linked_week_item_snaps_like_any_other` |
 | **WAS-M3.2** | `week_actions` receives the snapped dates, never the raw request | done | the sync runs after the item's own row is written, so it reads the snapped dates off `item` | `WAS::test_wasm32_the_week_action_takes_the_snapped_dates` |
 | **WAS-M3.3** | `reschedule_history` records the snapped dates for a linked item | done | `db_manager.py::reschedule_item` re-reads the saved item before `_record_reschedule` | `WAS::test_wasm33_history_records_where_a_linked_item_landed` |
@@ -2790,6 +2792,46 @@ Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. Opened as `ESD-A2` in
 | **WAS-M4.3** | the "hook lives at one layer" assertions still pass unchanged | done | — | `tests/test_weekly_tactic_surfaces.py` (whole file, unchanged) |
 | **WAS-M4.4** | the records | done | this section, `CHANGELOG.md`, the spec's Status section, `BACKLOG.md` → `docs/unused-docs/backlog_archive_2026-12-07.md` | `tools/agents/check_docs_sync.py`; no test (no guard reads prose) |
 | **WAS-H1** | the VPS planning screens show the tactic in its new week after an editor Save | **not done** | — | no automated test is possible: every window in this suite is withdrawn, so a redraw of the Vision Planning Hub and the Set Wk Tactic label cannot be measured. The user's manual walk, in the spec's last section |
+
+WAS-M2.11 and WAS-M2.12 came from a **second** cold pass, in a different
+failure family (test quality and the surface contract), required by
+`AGENTS.md` because the first pass produced high-severity findings. It
+returned eight, and two were defects of the first round of fixes rather than
+of the plan:
+
+- The fact "a sibling is what the index refused" was kept on the manager,
+  which `app.py` builds once per session, and the sync is not entered at all
+  when the item's own write is what failed — so there was no moment at which
+  it was cleared. One sibling clash relabelled every later clash in the user's
+  own plan element as somebody else's: the misdirection WAS-M2.9 exists to
+  remove, inverted. It is now carried on a `SiblingWeekRefused` exception, so
+  there is no instance state to go stale. WAS-M2.11.
+- `ItemEditorDialog.save_item` discarded `update_action_item`'s return value,
+  wrote "✓ Saved" and returned True, so Save & Close tore down the status line
+  the refusal had just been written to and the user saw nothing (P6). The
+  editor is the surface `ESD-A2` named, and this batch is what made a refusal
+  reachable there for a linked Weekly Tactic, so it is in scope rather than a
+  follow-up. WAS-M2.12.
+
+That pass also found four test defects, all repaired: `WAS-M1.3`'s claim to
+cover an unlinked week item is **unfalsifiable** and now says so (SQL `WHERE
+id = NULL` matches no row, so the guard half cannot be reddened); the
+`source == "sibling"` assertion in the WAS-F6 test was true by construction
+from the stale flag, which the exception removes; the AST guard parsed only
+`db_manager.py` while `DatabaseManager` is composed of two mixins in other
+files, and now parses all three while naming the two holes it cannot close;
+and the two class-level stand-ins for `_sync_week_action_range` are now
+`patch.object(..., autospec=True)`, which binds them to the real signature —
+one had already drifted during the build. That change surfaced a fifth
+problem of its own: this test file imported `getmoredone.db_manager` while the
+fixtures import `src.getmoredone.db_manager`, which are two module objects
+with two different classes, so patching the imported one patched a class no
+fixture instantiates. The file now uses one spelling throughout.
+
+Three of that pass's findings are not this batch's code and are filed as
+`WAS-A1` to `WAS-A3` in `BACKLOG.md`: a multi-item drag reports at most one
+refused week, the notice label has no `wraplength`, and a moved sibling gets no
+`reschedule_history` row.
 
 WAS-M2.6 to WAS-M2.10 were not in the approved plan either. They are the cold
 pass's findings on this batch, fixed inside it: four defects the first round of

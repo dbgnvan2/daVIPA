@@ -116,6 +116,8 @@ so the fixtures get a helper for that (`WAS-M4.1`).
 | WAS-M2.8 | When the recovery re-sync fails too, the refusal is reported rather than raised | `::test_wasf6_a_sibling_that_cannot_move_back_is_reported_not_raised` |
 | WAS-M2.9 | A clash in another plan element is not blamed on the user's own | `::test_wasf5_the_notice_names_the_right_plan_element` |
 | WAS-M2.10 | An `IntegrityError` naming another constraint comes back out instead of becoming "that week is taken" | `::test_wasf5_another_constraint_is_not_dressed_up_as_an_occupied_week` |
+| WAS-M2.11 | The attribution of a refusal comes from the refusal, not from the last one | `::test_wasf8_a_sibling_refusal_does_not_relabel_the_next_one` |
+| WAS-M2.12 | The Item Editor does not write "✓ Saved" over a refused week | `::test_wasf3_the_editor_does_not_write_saved_over_a_refused_week` |
 
 ### WAS-M3 — one set of dates, snapped
 
@@ -198,6 +200,68 @@ guard structurally cannot see it, because its `SET` clause is built with an
 f-string. The docstring now says "the only place an *item save* writes this"
 and names the other writer.
 
+### The second cold pass, in a different failure family
+
+`AGENTS.md` requires a further pass when one produces a high-severity finding,
+cold and in a different family. This one was test quality and the surface
+contract. Eight findings; two were defects of the *first round of fixes*, which
+is the least-reviewed code in any change:
+
+- **WAS-F8 (major).** "A sibling is what the index refused" was kept on the
+  manager. `app.py` builds one manager per session, and the sync is not entered
+  at all when the item's own write is what failed — so there was no moment at
+  which the flag was cleared. After one sibling clash, every later clash in the
+  user's own plan element was described as somebody else's: WAS-M2.9's
+  misdirection, inverted. Fixed structurally rather than by clearing the flag:
+  the fact rides on a `SiblingWeekRefused` exception, a subclass of
+  `IntegrityError` so every existing `except` still catches it, and there is no
+  instance state left to go stale. WAS-M2.11.
+- **WAS-F3 (major).** `ItemEditorDialog.save_item` threw away
+  `update_action_item`'s return value, wrote "✓ Saved" and returned True — so
+  Save & Close, the primary button, destroyed the status line the refusal had
+  just been written to and the user saw nothing at all (P6). The editor is the
+  surface `ESD-A2` named, and this batch is what made a refusal reachable there
+  for a linked Weekly Tactic, so it is this batch's work and not a follow-up.
+  WAS-M2.12.
+
+Four test defects from the same pass, all repaired:
+
+1. `WAS-M1.3`'s unlinked-week-item negative is **unfalsifiable** — with the
+   `week_action_id` half of the guard deleted, SQL `WHERE id = NULL` matches no
+   row and nothing changes. The docstring claimed both negatives were covered;
+   it now records which one can fail and which is defensive.
+2. The `source == "sibling"` assertion in the WAS-F6 test was true by
+   construction from the stale flag. The exception removes the stale path, and
+   a mutation that attributes every refusal to a sibling, or none, now reddens.
+3. The AST guard parsed only `db_manager.py`, while `DatabaseManager` is
+   `DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin)` —
+   a second writer added to either mixin was invisible to the guard written to
+   catch exactly that. It parses all three modules now, and names the two holes
+   no AST assertion can close: SQL built as an f-string, and a statement
+   setting only `week_end_date`.
+4. The two class-level stand-ins for `_sync_week_action_range` are now
+   `patch.object(..., autospec=True)`, bound to the real signature — one had
+   already drifted during the build. That change surfaced a fifth problem: this
+   test file imported `getmoredone.db_manager` while the fixtures import
+   `src.getmoredone.db_manager`. Both import; they are two module objects with
+   two different class objects, so `patch.object` against the imported spelling
+   patched a class no fixture ever instantiates. One spelling throughout now.
+
+One more, outside the batch's own files and fixed because it was false on the
+docstring of the code that sets the column: `item_editor_form.py` said
+`week_action_id` was "the dead legacy FK (WT-F6): NULL on every row and
+pointing at an empty table". `auto_create_action_items_from_steps` stamps it on
+every item it creates, and this batch turned it into the link an item save
+follows.
+
+Three findings are not this batch's code and are filed as `WAS-A1` to `WAS-A3`
+in `BACKLOG.md`: the multi-item drag reports at most one refused week, the
+notice label has no `wraplength`, and a moved sibling gets no
+`reschedule_history` row. The pass also raised two cosmetics that
+`effort-budget.md` rule 3 drops rather than files: a duplicated
+`notify_weekly_tactic_changes` call in `upcoming.py`, and this test module's
+"No Tk" claim, which is corrected in place.
+
 ### Added during the build, not in the approved plan
 
 **WAS-M2.5.** The plan's step-3 decision was to wrap *every* caller's save in
@@ -270,25 +334,47 @@ end.
 
 ## Status, 2026-12-07
 
-**Built.** Fifteen of the sixteen code-testable criteria are `done` and
-`WAS-M4.4` is this record; `WAS-H1` is not code-testable and waits on the
-manual walk below. Commits `b1bb4e8` (src) and `9d1dc79` (tests); the criteria
-and the tests that prove each are in `docs/spec_coverage.md`.
+**Built.** Every code-testable criterion is `done` — the sixteen planned, plus
+the eight the two cold passes added (`WAS-M2.5` to `WAS-M2.12`) — and
+`WAS-M4.4` is this record. `WAS-H1` is not code-testable and waits on the
+manual walk below. The criteria and the tests that prove each are in
+`docs/spec_coverage.md`.
 
-Eight of the fourteen tests were red against the old code, each for its own
-measured reason. Verification: `tests/test_week_action_date_sync.py` plus
-`test_weekly_tactic_surfaces.py`, `test_weekly_tactic_linking.py`,
-`test_weekly_tactic_schema.py`, `test_weekly_tactic_dedupe.py`,
-`test_database.py`, `test_today_pin.py`, `test_vps_integration.py` and the five
-repo guards — 340 passed, 1 skipped (a CI-only display check). Seven mutations
-run: dropping the sync call from the save (4 red), dropping the no-op early
-return (1), dropping the collision-path re-sync (1), dropping the sibling
-`UPDATE` (2), dropping `reschedule_item`'s `None`-date defaulting (1), and
-reverting the transaction wrapper (1, after WAS-M2.5 was added). The seventh,
-including the item's own row in the sibling `UPDATE`, stayed green and no test
-was written for it: it writes the dates the row already holds, so there is no
-behaviour to assert. The comment in the code says so rather than claiming the
-exclusion is load-bearing.
+Eight of the first fourteen tests were red against the old code, each for its
+own measured reason; the file holds 21 now. Verification:
+`tests/test_week_action_date_sync.py` plus `test_weekly_tactic_surfaces.py`,
+`test_weekly_tactic_linking.py`, `test_weekly_tactic_schema.py`,
+`test_weekly_tactic_dedupe.py`, `test_database.py`, `test_today_pin.py`,
+`test_vps_integration.py`, `test_ape_week_actions.py`, the eight item-editor
+suites, `test_editor_start_date_modal.py`, `test_modeless_notices.py`,
+`test_ui_presence.py` and the five repo guards — **580 passed, 1 skipped** (a
+CI-only display check). One failure on the way there and it was real:
+`docs/ui_color_inventory.md` went stale on the line shifts in `src/`, which
+`tools/color_audit.py` regenerates and which is committed with the change.
+
+**Mutations: 17 across three rounds, all red but two, and both of those were
+closed.** The planned round: dropping the sync call from the save (8 red),
+dropping the recovery re-sync (2), dropping the sibling `UPDATE` (3), dropping
+the `week_actions` `UPDATE` (3), dropping `reschedule_item`'s `None`-date
+defaulting (1), reverting the transaction wrapper (1). The first pass's
+round: the changed-dates gate (2), the empty-dates guard (1), the `item_type`
+half of the guard (1), the constraint check (1). The second pass's round:
+every refusal attributed to a sibling (1), none attributed to a sibling (2),
+the sibling marker not raised (2), the recovery re-sync raising again (1), the
+editor swallowing the refusal (1), one wording for both clashes (1).
+
+The two that first came back green are worth recording, because each named a
+real gap rather than a surplus guard. Reverting the transaction wrapper left
+all thirteen tests green, which is how `WAS-M2.5` came to exist. Dropping the
+`item_type` half of the sync's guard left `WAS-M1.3` green, because a
+title-only save returns at the changed-dates gate before the guard is reached
+— the test now *moves* the ordinary item.
+
+One mutation stayed green and no test was written for it: including the item's
+own row in the sibling `UPDATE`. It writes the dates that row already holds, so
+there is no behaviour to assert, and the comment in the code says so rather
+than claiming the exclusion is load-bearing. One line is asserted by nothing
+and is not pretended otherwise: the sibling-count log.
 
 ## Manual walk (after approval and implementation)
 

@@ -36,6 +36,41 @@ not moving a Weekly Tactic's week range, is filed to
 batch (`docs/spec_2026-12-07_week_action_date_sync.md`), which found three
 further defects in the code it named.
 
+## Follow-ups from the week action date sync batch (filed 2026-12-07)
+
+Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. The two cold passes'
+findings that are not this batch's own code. Four more of their findings were
+fixed inside the batch and are recorded there, not here.
+
+- **WAS-A1 — a multi-item drag reports at most one refused week.**
+  `screens/drag_schedule.py` calls `reschedule_item` per item inside
+  `batch_cascade()` and `notify_weekly_tactic_changes` once after the loop,
+  while `_save_action_item` clears `last_week_collision` at the start of every
+  save — so item 4's clean save wipes item 1's refusal and the list redraws as
+  if everything moved. `batch_cascade` exists because the cascade report has
+  this exact shape; nothing does the equivalent for collisions. Also
+  `notify_weekly_tactic_changes` calls `report_on` twice on one label
+  (collision, then cascade), so a mixed batch shows only the cascade, while the
+  `TclError` fallback `_weekly_tactic_notice_text` joins both parts — the two
+  paths disagree about the same situation. Pre-existing; the WAS batch makes it
+  reachable in one more way (a sibling refusal). The only test of this surface
+  passes a single-item drag. Medium.
+- **WAS-A2 — a notice label has no `wraplength`, and the collision wordings are
+  the longest text sent to it.** `screens/status_notice.py::create_status_line`
+  builds `CTkLabel(..., anchor="w")` with no wrap and no way for `grid_kwargs`
+  to add one, so a ~195-character sentence is clipped at the window edge rather
+  than read — and the payload (the two dates) sits at the end of the first
+  sentence. One screen already works around it with its own
+  `STATUS_WRAPLENGTH = 400` (`annual_vision_segments.py`). Pre-existing, and the
+  WAS batch did not lengthen it: the new sibling wording is 159 characters, the
+  shorter of the two. Medium.
+- **WAS-A3 — a moved sibling gets no `reschedule_history` row.**
+  `_sync_week_action_range` moves the other week items on the same week action,
+  and `_record_reschedule`'s own docstring makes a history row the standard for
+  a date change, but only the item the user edited gets one. The sibling count
+  is logged, so it is not silent (P2), and that log line is asserted by no
+  test. Low-medium.
+
 ## Follow-ups from the editor text panels batch (filed 2026-12-03)
 
 Spec: `docs/spec_2026-12-03_editor_text_panels.md`, §9.

@@ -24,6 +24,10 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   instead of snapping to its week start, which is what every other path does.
   It snaps now, and the reschedule history records where it actually landed
   rather than what was asked for (`WAS-M3`).
+- **The Item Editor no longer says "✓ Saved" over a week it could not move.**
+  The editor threw away the answer to its own save, wrote "Saved" and closed,
+  so a refused week looked exactly like a successful one. It now shows the
+  reason and stays open (`WAS-M2.12`).
 - **A refusal now names the right plan element.** Tactics that share a week
   move together, so the move can be blocked by a tactic in somebody else's
   Annual Plan Element. The message said "this Annual Plan Element" either way,
