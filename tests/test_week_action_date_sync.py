@@ -459,6 +459,11 @@ def test_wasf6_a_sibling_that_cannot_move_back_is_reported_not_raised(vps):
     consistent, but every surface said nothing, and the drag loop in
     ``screens/drag_schedule.py`` has no ``try`` around it, so the remaining
     dragged items were abandoned and the refresh skipped.
+
+    What the save commits instead is asserted below, because reporting rather
+    than raising means there is no rollback: the item and its week action are
+    both back on the dates the item kept, and the sibling the index refused is
+    left where it already was.
     """
     db = vps.db_manager
     ape1 = seed_ape(vps)
