@@ -101,10 +101,16 @@ class ItemEditorFormMixin:
     def apply_new_item_fields(self, item: ActionItem) -> None:
         """The fields that only a brand-new row gets, on both insert paths.
 
-        ``week_action_id`` is the dead legacy FK (WT-F6): NULL on every row and
-        pointing at an empty table. It is carried here rather than retired —
-        that is its own change (spec section 9) — but it is carried on *both*
-        paths now, so the two cannot disagree about it.
+        ``week_action_id`` is live, not dead. This docstring said it was "the
+        dead legacy FK (WT-F6): NULL on every row and pointing at an empty
+        table" until 2026-12-07, which was the opposite of the truth on the
+        docstring of the code that sets it:
+        ``vps_manager_planning.auto_create_action_items_from_steps`` stamps it
+        on every item it creates from a Week Action's steps, and the WAS batch
+        turned it into the link an item save follows to move a Weekly Tactic's
+        week. Carried on *both* insert paths, so the two cannot disagree about
+        it.
+        Spec: docs/spec_2026-12-07_week_action_date_sync.md
         """
         item.week_action_id = getattr(self, "week_action_id", None)
         if getattr(self, "pending_weekly_tactic_id", None):

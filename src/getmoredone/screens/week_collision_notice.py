@@ -58,9 +58,9 @@ def _parent_not_on_top(parent: Any):
 
 
 def describe_week_collision(collision: Optional[dict]) -> Optional[str]:
-    """One sentence naming what did not move, or None if nothing collided.
+    """What did not move, in two sentences, or None if nothing collided.
 
-    Two sentences, because there are two clashes. The refusal can come from the
+    Two wordings, because there are two clashes. The refusal can come from the
     item's own plan element, or from another week item sharing its week action
     -- which lives in a *different* plan element, since one element cannot hold
     two week items in the same week. Giving both the first wording sent the
@@ -73,11 +73,10 @@ def describe_week_collision(collision: Optional[dict]) -> Optional[str]:
         return None
     if collision.get("source") == "sibling":
         return (
-            "Another Weekly Tactic sharing this week could not move to that "
-            f"week, so the tactic stayed on {collision.get('kept_start')} "
-            f"instead of moving to {collision.get('rejected_start')}. "
-            "Tactics that share a week move together, and one of them is "
-            "blocked by its own plan element."
+            "A tactic sharing this week cannot move to that week, so this one "
+            f"stayed on {collision.get('kept_start')} instead of moving to "
+            f"{collision.get('rejected_start')}. "
+            "Tactics that share a week move together."
         )
     return (
         "That week already has a Weekly Tactic for this Annual Plan Element, "

@@ -15,7 +15,8 @@ from ..models import (
     ActionItem, PriorityFactors, ItemLink, Status, SchedulingOptions,
     priority_score_label,
 )
-from .week_collision_notice import notify_weekly_tactic_changes
+from .week_collision_notice import (describe_week_collision,
+                                    notify_weekly_tactic_changes)
 from ..weekly_tactic import parent_of
 from .. import week_calendar
 from .. import weekly_tactic_titles
@@ -1444,10 +1445,26 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             if is_new:
                 self.insert_new_item(item)
             else:
-                self.db_manager.update_action_item(item)
+                moved = self.db_manager.update_action_item(item)
                 # WT-M6.B.5 — the main Save button is the ordinary way a start date
                 # changes, and completion re-filing is what triggers a year rollover.
                 notify_weekly_tactic_changes(self.db_manager, self)
+                if not moved:
+                    # WAS-M2.11 — a refused week is not a save. The return value
+                    # was discarded here, so the editor wrote "✓ Saved" over a
+                    # move that did not happen and Save & Close then destroyed
+                    # the status line the refusal had just been written to: the
+                    # user saw nothing at all (P6). This batch made the refusal
+                    # reachable from this surface for a linked Weekly Tactic,
+                    # which is what ESD-A2 asked for, so the surface has to be
+                    # able to say no.
+                    # Spec:  docs/spec_2026-12-07_week_action_date_sync.md#was-m2
+                    # Tests: tests/test_week_action_date_sync.py
+                    self.error_label.configure(
+                        text=describe_week_collision(
+                            self.db_manager.last_week_collision)
+                        or "That week could not take this item, so nothing moved.")
+                    return False
                 # PL3/PL4 — the Project link, applied on both branches.
                 if self._apply_project_link(item.id):
                     # Linking writes the board's Annual Plan Element onto the

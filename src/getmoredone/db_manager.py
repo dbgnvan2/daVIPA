@@ -39,6 +39,26 @@ WEEK_UNIQUE_CONSTRAINT = (
 )
 
 
+class SiblingWeekRefused(sqlite3.IntegrityError):
+    """The sibling cascade, not the item's own row, is what the index refused.
+
+    Purpose: the collision notice has to name the right plan element, and the
+             two writes that can be refused live one call apart.
+    Spec:    docs/spec_2026-12-07_week_action_date_sync.md#was-m2
+    Tests:   tests/test_week_action_date_sync.py
+
+    A subclass of ``IntegrityError``, so every ``except sqlite3.IntegrityError``
+    on the save path keeps catching it. This carries the fact on the exception
+    rather than on the manager, because the manager is built once for the
+    session: a flag set by one refusal was still set at the next one, and the
+    second refusal -- in the user's own plan element -- was then described as
+    somebody else's. The sync is also not entered at all when the item's own
+    write is what failed, so there was no reliable moment to clear it
+    (WAS-F8, found by the second cold pass).
+    """
+
+
+
 class DayStartStepError(ValueError):
     """PD-M14.4 -- Day Start moved by part of a box while blocks are planned."""
 
@@ -482,11 +502,9 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         # moment ago; including it would set the same dates, so no test can see
         # the difference and none asserts it. What does matter: one statement,
         # so SQLite applies it to every sibling or to none -- a sibling that
-        # cannot move takes the whole save down with it. The flag tells the
-        # collision handler which of the two writes the index refused, so the
-        # notice does not blame the user's own plan element for a clash in
-        # somebody else's.
-        self._week_sync_refused_a_sibling = False
+        # cannot move takes the whole save down with it. Re-raised as
+        # SiblingWeekRefused so the collision handler can tell which of the two
+        # writes the index refused, and name the right plan element.
         try:
             cursor = self.db.conn.execute(
                 """
@@ -496,9 +514,8 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
                 """,
                 (item.start_date, item.due_date, now, item.week_action_id, item.id),
             )
-        except sqlite3.IntegrityError:
-            self._week_sync_refused_a_sibling = True
-            raise
+        except sqlite3.IntegrityError as exc:
+            raise SiblingWeekRefused(str(exc)) from exc
         if cursor.rowcount:
             # P2 — a save that moved somebody else's tactic says so.
             logger.info(
@@ -537,7 +554,9 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
             # is taken", with the real error buried in the dict (WAS-F5).
             raise exc
 
-        from_sibling = getattr(self, "_week_sync_refused_a_sibling", False)
+        # Which write the index refused, read off the exception rather than off
+        # the manager: see SiblingWeekRefused.
+        from_sibling = isinstance(exc, SiblingWeekRefused)
         snapped = (item.start_date, item.due_date)
         if snapped == original_dates:
             # The dates did not move, so the clash is not about the week at all.
@@ -563,7 +582,12 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
             # transaction with last_week_collision still None, so every surface
             # said nothing and a drag loop aborted mid-way (P2/P6). The
             # transaction's rollback leaves the database as it was found.
-            from_sibling = True
+            #
+            # The attribution is not changed here on purpose. It names what the
+            # user's save ran into first, which is ``exc``; a failure of the
+            # recovery is a second-order consequence of state that predates the
+            # save.
+            pass
         self.last_week_collision = {
             "item_id": item.id,
             "kept_start": original_dates[0],
