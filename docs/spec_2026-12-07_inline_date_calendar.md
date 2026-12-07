@@ -1,6 +1,6 @@
 # Spec — a calendar on the Edit Start Date modal (IDC, 2026-12-07)
 
-**Status: written, not approved. No code.**
+**Status: built. See the Status section at the end.**
 
 ## The request
 
@@ -123,9 +123,200 @@ Seven call sites get it from one change: `today.py:788,822`,
 Effort tier: **full** — `src/`, a live widget on three screens, a dialog on
 seven call sites. One cold pass, at most two warm.
 
+## Status, 2026-12-07
+
+**Built.** Every code-testable criterion is `done`. `IDC-H1` is not
+code-testable — `conftest` withdraws every window and silences `grab_set` for
+the whole run, so modality and on-screen placement cannot be measured here —
+and waits on the manual walk below. The criteria and the tests that prove each
+are in `docs/spec_coverage.md`.
+
+The build order held: `MonthCalendarPopup` came out of `DatePickerButton`
+first, and `tests/test_date_picker.py` passed **unmodified** (30 tests) before
+anything else was written. That suite is the extraction's real guard, because
+it was written against the month grid while the grid still lived in the button.
+Then the new tests, six of which were red for a measured reason — `AttributeError:
+'InlineDateDialog' object has no attribute 'open_calendar'` and the same for
+`entry_row` — and only then the button that makes them green.
+
+Verification: `test_inline_date_calendar.py`, `test_date_picker.py`,
+`test_inline_date_offsets.py`, `test_editor_start_date_modal.py`,
+`test_plan_screen.py`, `test_plan_screen_week.py`, `test_plan_week.py`,
+`test_today_screen.py`, `test_upcoming_items.py`, `test_ui_presence.py`,
+`test_item_editor.py`, `test_item_editor_layout.py`,
+`test_vision_planning_regressions.py` and the five repo guards.
+
+**650 passed, 18 skipped** across those eighteen files, re-run after the cold
+pass's fixes. All eighteen skips are accounted for by name, from a `-rs` run:
+seventeen are the mapped-window geometry tests in `test_plan_screen.py`, which
+this machine must not run because they take the keyboard, and the eighteenth is
+the CI-only display check at `test_ci_contract.py:379`. Nothing in this batch
+is skipped.
+
+**Mutations: 20, and 17 red.** The popup: no `on_pick` call, a pick that leaves
+the window open, next-month ignoring December, previous-month ignoring January,
+headers ignoring `first_day_of_week`, always opening on today, `coerce_date`
+dropping `date` objects, the grab never handed back, a dead opener grabbed
+anyway, the opener never told, no re-entry guard on `destroy`, the button no
+longer delegating. The modal: no calendar button, a second calendar opened on
+top of the first, a pick that does not reach the field, the button packed into
+the wrong row, `entry_row` pointing at an empty frame.
+
+**Three came back green, and they are recorded rather than buried.**
+
+- **N17 was a real weakness and is fixed.** `IDC-M3.6` measured
+  `dialog.entry_row.winfo_reqwidth()`, so pointing `entry_row` at an empty
+  frame while the real row stayed a local variable passed: the test measured
+  whatever the attribute named. It now asserts that the entry and the calendar
+  button are children of that row and that the row holds exactly the four
+  expected buttons, and both the empty-frame mutation and a "button packed in
+  the wrong row" mutation are red.
+- **N6 guards nothing, and the docstring now says so.** Dropping
+  `normalize_first_day_of_week` from `MonthCalendarPopup._first_day_of_week`
+  leaves every test green, because both consumers of the value —
+  `weekday_headers` and `month_grid` — normalise again on the way in. The
+  corrupt-settings fallback that `IDC-M1.3` asserts lives in those two, and
+  `test_date_picker.py::test_rm2b2_month_grid_tolerates_a_bad_first_day_setting`
+  asserts it where it lives. The call is kept as the method's return type and
+  is not claimed to be load-bearing.
+- **N18 is a redundant read, and the test says so.** `IDC-M3.2` reads both the
+  Entry and the `StringVar`, but the Entry is built with
+  `textvariable=self.date_var`, so Tk holds them as one value and dropping
+  `date_var.set` from `_set_entry_value` leaves the test green. The assertion
+  documents the invariant `_set_entry_value` exists to keep; it is not a second
+  check, and the docstring no longer implies it could catch a divergence.
+
+## The cold pass, 2026-12-07
+
+One cold pass over the diff, read-only, briefed with the spec's four risks and
+three adjacent issues so a restatement of those would not count. **Fifteen
+findings. Six medium, and every one of them verified here before being acted
+on** — four by mutation, two by measurement.
+
+- **F1 (medium, fixed).** The modal seeded the calendar with the field's raw
+  text. The field accepts `03/04/2027` and `03/04` as well as ISO —
+  `_parse_date` resolves them and `Save` writes the result — but `coerce_date`
+  reads ISO only, so typing `03/04/2027` and clicking 📅 opened the calendar on
+  *this* month with nothing highlighted, while `Save` still committed March
+  2027. Two controls in one dialog disagreeing about what the field said. The
+  seeding now goes through the dialog's own parser.
+- **F2 (medium, already fixed).** `docs/spec_coverage.md` marked IDC-M4.1
+  `done`, citing this spec's Status section, while the spec still read "written,
+  not approved. No code." True when the pass read it; the section had been
+  written by the time the pass reported. Exactly the P6 shape, and the reason
+  the coverage row is written last.
+- **F3 (medium, fixed).** Two comments justified keeping `calendar_popup` and
+  the six delegations by saying three screens call them. Measured across
+  `src/`: the screens holding a picker call `set_date`, `get_date` and `grid`,
+  and nothing else — no screen touches any of the ten, `open_calendar`
+  included. Keeping them is still right, for the reason the spec's risk 4
+  gives; the stated reason was false, and a false comment makes the next person
+  preserve the wrong thing. Third such claim caught in this session, which is
+  why the pass was told to weight it.
+- **F4 (medium, fixed).** Dropping `on_close` from the modal's popup left every
+  test green. The picker's half was asserted and the modal's was not, because
+  the only reopen test never closes the first window — and `winfo_exists()` on
+  a destroyed widget answers 0 rather than raising, so the stale reference
+  self-heals on the next click and hides itself. **Confirmed green under
+  mutation before the test was written.**
+- **F5 (medium, fixed).** The modal's seeding was guarded only by today's date:
+  the test that covered it opens on May 2026 and navigates forward, so dropping
+  the seeding yields today's month — a different answer in December and the
+  same answer in May. A test that passes eleven months of the year is not a
+  test of this. Now pinned by a month comparison that does not involve today.
+- **F6 (medium, fixed, two halves).** The highlighted day was asserted by
+  nothing — replacing its condition with `False` left all 58 tests green —
+  while both `CHANGELOG.md` and `docs/USER_GUIDE.md` tell the user the chosen
+  day is highlighted. **Confirmed green under mutation.** And it was the one
+  place the extraction changed behaviour rather than relocating it: the old
+  grid recomputed the chosen day from the entry on *every* render, so a date
+  written to the field with the calendar open moved the highlight, and
+  snapshotting it once in `__init__` quietly ended that. A `selected_provider`
+  callable restores it; two tests now pin both halves.
+
+Four more were taken even though they fall below the fix threshold, because
+each is one line and three of them are the batch's own prose claiming more than
+the code does:
+
+- **F7.** `_closing` was set before `on_close()`, the one statement in
+  `destroy`'s block outside a `try`. A raise there skipped the grab hand-back
+  *and* the retry a second `destroy` would have been — leaving the opener
+  non-modal for good, which is the failure IDC-M3.5 exists to prevent. Wrapped
+  and logged.
+- **F8.** The class docstring stated the hand-back as a property of the window.
+  It is a property of `destroy`: a raise after `grab_set` and before the caller
+  holds a reference leaves an orphan with the grab. Docstring corrected, and
+  the orphan filed as `IDC-A2`.
+- **F9.** The spec's risk 2 — `transient` to the wrong window — had no
+  criterion and no test, and deleting the line failed nothing. **Confirmed
+  green under mutation.** `wm_transient` resolves on a withdrawn window, so it
+  is assertable without putting anything on screen; now asserted.
+- **F11, F12.** A test docstring named a failure mode the code would not have
+  (two calendars would not lose the grab — the first is still alive to take it
+  back), and an assertion in another could not fail. Reworded and removed.
+- **F15.** The popup positioned itself against `parent`, which on the modal is
+  a 640x175 window: the calendar opened at the window's left edge and a
+  window-height below it, nowhere near the button clicked. On the picker
+  surfaces `parent` is a ~30px frame, so this only showed on the new surface.
+  An `anchor_widget` fixes it and a geometry test pins it.
+
+**Dropped, as below-medium findings are:** F10 was a wording fix to the
+coverage row, taken because it was a false claim of mine (modality *is*
+asserted, at call level; only placement is not). F13 (`AppSettings.load()` per
+calendar open, where the picker used to load once per widget) and F14 (an
+`Optional` annotation on a method that cannot return `None`) — F14 corrected in
+place, F13 filed as `IDC-A1`.
+
+**What the pass could not cover,** in its own words: it ran nothing, so its
+red/green claims were read and not measured — which is why the four that
+mattered were mutated here before any of them was believed. It did not read
+`plan.py::refresh`, the VSP week-editor dialog's own modality, or
+`InlinePriorityDialog`.
+
+A second pass is not taken: the rule is a further pass only after a
+high-severity finding, and the highest here was medium.
+
+### What the cold pass's own fixes then needed
+
+Every in-loop fix is in scope for the next pass, and here that was the
+mutation gate rather than a second reviewer. Eleven mutations over the fixes
+found **three more gaps in the fixes themselves**, each the same shape as F4 —
+a fix asserted on the class and not on the caller that needs it:
+
+- **The modal's `selected_provider` was unguarded.** The provider was asserted
+  on a popup built directly in a test, so dropping it from `open_calendar` left
+  everything green. Now asserted through the modal: the field is rewritten with
+  the calendar open and the highlight has to move.
+- **The F15 geometry test could not fail.** It compared `popup.winfo_x()` with
+  the button's `winfo_rootx()`, and on a withdrawn window neither side reports
+  the position Tk was asked for — so both mutations that broke the anchoring
+  outright, one on each side of the call, stayed green. Position is not
+  assertable here at all; which control the popup measured itself against is,
+  so the popup records it and the test asserts that. Placement stays IDC-H1.
+- **The F7 fix had no test.** Nothing asserted that a raising `on_close` still
+  hands the grab back. One now does, with a callback that raises.
+
+One mutation in that round was invalid and is not counted: replacing the new
+`try:` with `if True:` left a dangling `except` and a `SyntaxError`, which is a
+broken mutation reporting red for the wrong reason. Redone properly, and red.
+
+**Mutation total across the batch: 39, after three rounds of closing what the
+previous round found.** Six stayed green. Four were real gaps and are closed
+(N17, P4, P5/P10). Two guard nothing and are recorded as such rather than
+dressed up (N6, N18). Three of the cold pass's findings were *predicted* green
+and confirmed green before a line was written for them (F4, F6a, F9).
+
+**Test-to-code ratio: 761 test lines against 337 added source lines, 2.26x.**
+Over the 2x ceiling on the stricter reading of it, 1.86x if the 72 removed
+lines count as changed too (`git diff --numstat`: 64/1 and 273/71). Recorded rather than met: every test in the file came
+from a mutation that was green without it, so trimming to reach a number would
+remove a guard that is doing work.
+
 ## Manual walk (after approval and implementation)
 
-Quit the app and relaunch from source — no hot reload.
+Quit the app and relaunch from source — no hot reload. **The installed
+`/Applications/daVIPA.app` is from 2026-12-03 and predates this and the four
+batches before it**, so a rebuild is what puts any of it in front of you.
 
 1. Today → click an item's Start Date → the modal shows a 📅 beside `Clear`.
 2. Click it → a month calendar opens over the modal. `‹` `›` back to a month in

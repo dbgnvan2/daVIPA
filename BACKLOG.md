@@ -36,6 +36,29 @@ not moving a Weekly Tactic's week range, is filed to
 batch (`docs/spec_2026-12-07_week_action_date_sync.md`), which found three
 further defects in the code it named.
 
+## Follow-ups from the date calendar batch (filed 2026-12-07)
+
+Spec: `docs/spec_2026-12-07_inline_date_calendar.md`. The cold pass's findings
+that are not this batch's own code. Fourteen others it found were fixed inside
+the batch and are recorded there.
+
+- **IDC-A1 — the first-day-of-week setting is re-read from disk on every
+  calendar open.** `MonthCalendarPopup._first_day_of_week` memoises onto the
+  popup, which lives for one open, and never writes the loaded value back to
+  the `DatePickerButton` that opened it — so a picker constructed without
+  `settings=` does a real `AppSettings.load()` per open, where before the
+  extraction it loaded once per widget. Both VSP week pickers
+  (`vps_editors.py:1265,1274`) and all seven `InlineDateDialog` call sites are
+  in that case. Correct behaviour, extra I/O on a click. Low.
+- **IDC-A2 — a raise while building the calendar leaves an orphan holding the
+  grab.** `MonthCalendarPopup.__init__` calls `grab_set` before building its
+  widgets, so a failure in `semantic_colors`, `button_style` or `_render_month`
+  leaves a modal window with no Python reference and the app frozen behind it.
+  The shape predates the extraction — the old `open_calendar` grabbed then
+  built too — and the class docstring now says the hand-back is `destroy`'s
+  property rather than the window's. Low; the fix is a `try` around the build
+  that destroys the window before re-raising.
+
 ## Follow-ups from the week action date sync batch (filed 2026-12-07)
 
 Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. The cold passes'

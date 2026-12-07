@@ -78,6 +78,14 @@ daVIPA is a desktop task manager focused on prioritization and execution.
   **From today** row of `+1` to `+90` offsets. What you pick there goes into
   the field, not straight to the item, so the editor's **Cancel** still
   discards it and **Save** still commits it.
+- **Picking a date from a calendar.** The **Edit Start Date** and **Edit Due
+  Date** editors have a 📅 button of their own, beside **Clear**. It opens a
+  month calendar: `‹` and `›` step month by month, as far back or forward as
+  you like, and clicking a day puts that date in the field. The day you have
+  chosen is highlighted, today is marked, and the week starts on whichever day
+  your **first day of week** setting says. Clicking a day does not save — it
+  fills the field, and **Save** still commits it. Closing the calendar without
+  clicking a day leaves the date exactly as it was.
 
 ### Planned minutes
 - What: Your estimate for how long the item should take.
@@ -142,7 +150,7 @@ Row controls (open items):
 - **Complete checkbox** — What: Marks item completed. Why: Clear finished work and log progress.
 - **Timer** — What: Opens the focused timer window. Why: Work in a time block and log actual time.
 - **Edit** — What: Opens the Item Editor. Why: Adjust details or add context.
-- **Quick date edit** — What: Click a row's **Start** or **Due** cell to open the inline date editor. Alongside `Today`, `-1`, and `Clear`, a **From today** row offers `+1 +2 +3 +4 +5 +6 +7 +10 +14 +21 +30 +60 +90` buttons that set the date to that many days from today (weekend-aware). The same editor opens from the Item Editor's Dates tab — see **Dates** above. Why: Reschedule in one click without typing a date.
+- **Quick date edit** — What: Click a row's **Start** or **Due** cell to open the inline date editor. Alongside `Today`, `-1`, `Clear` and a 📅 calendar button, a **From today** row offers `+1 +2 +3 +4 +5 +6 +7 +10 +14 +21 +30 +60 +90` buttons that set the date to that many days from today (weekend-aware). The 📅 opens a month calendar for a date the offsets do not reach; see **Dates** above. The same editor opens from the Item Editor's Dates tab. Why: Reschedule in one click without typing a date.
 - **Quick priority edit** — What: Click a row's **Priority** cell to open the Priority Factors popup and change Importance, Urgency, Effort-Cost and Value; the score updates as you pick. **Save** writes the new factors to the item, and **Cancel** — or closing the window — leaves it exactly as it was. Why: Re-rank an item without opening the full editor.
 - **Push** — What: Moves start/due dates forward by 1 day using weekend settings. Why: Reschedule quickly.
 

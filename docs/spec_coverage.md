@@ -2867,3 +2867,32 @@ item fixture leaves `week_action_id` unset, so every existing test took the
 other path. `test_weekly_tactic_schema.py`'s two assertions on
 `reschedule_item`'s refusal contract passed, and were true, only on the path
 the tests happened to take.
+
+## A calendar on the Edit Start Date modal (IDC, 2026-12-07)
+
+Spec: `docs/spec_2026-12-07_inline_date_calendar.md`. Tests:
+`tests/test_inline_date_calendar.py`, plus `tests/test_date_picker.py`
+unmodified — that suite was written against the month grid while the grid still
+lived inside `DatePickerButton`, so it is the extraction's real guard.
+
+| ID | Criterion | Status | Test |
+|---|---|---|---|
+| **IDC-M1.1** | `MonthCalendarPopup` reports a picked day as `YYYY-MM-DD` through `on_pick`, and closes | done | `test_idcm11_picking_a_day_reports_it_as_an_iso_date`, `test_idcm11_today_is_a_pick_like_any_other` |
+| **IDC-M1.2** | `‹` and `›` cross a year boundary in both directions and choose nothing | done | `test_idcm12_month_navigation_crosses_a_year_in_both_directions` |
+| **IDC-M1.3** | the weekday headers honour `first_day_of_week`, and a corrupt setting falls back to Monday | done | `test_idcm13_headers_honour_first_day_of_week` (3 cases), `test_idcm13_a_corrupt_first_day_setting_falls_back_to_monday` (4 cases) |
+| **IDC-M1.4** | the popup opens on the month of the date it is given; an unusable value opens on today | done | `test_idcm14_the_popup_opens_on_the_month_it_was_given`, `test_idcm14_an_unusable_initial_date_opens_on_today` (4 cases), `test_idcm14_a_date_object_is_accepted_as_well_as_a_string` |
+| **IDC-M2.1** | `DatePickerButton`'s public interface is exactly the ten names its callers use — an exact set, not a floor | done | `test_idcm21_the_pickers_public_interface_is_exactly_this`, and `test_date_picker.py::test_rm2b1_date_picker_public_interface_unchanged` |
+| **IDC-M2.2** | the existing picker surfaces still pick a date end to end, and a delegation with no popup open is a no-op | done | `test_idcm22_the_button_still_picks_a_date_through_the_popup`, `test_idcm22_navigation_on_a_closed_popup_is_a_no_op`, and `test_date_picker.py` (30 tests, unmodified) |
+| **IDC-M3.1** | the modal gains a 📅 button and keeps `Today`, `-1`, `Clear`, `Save`, `Cancel` | done | `test_idcm31_the_modal_gains_a_calendar_and_keeps_every_control` |
+| **IDC-M3.2** | a picked day fills the Entry and the `StringVar` and commits nothing | done | `test_idcm32_picking_a_day_fills_the_field_and_saves_nothing` |
+| **IDC-M3.3** | the picked date survives `Save` | done | `test_idcm33_a_calendar_date_survives_the_save` |
+| **IDC-M3.4** | dismissing the calendar changes nothing and the modal still reports a cancel; a second open reuses the window | done | `test_idcm34_dismissing_the_calendar_changes_nothing`, `test_idcm34_a_second_open_reuses_the_calendar` |
+| **IDC-M3.5** | the grab goes back to whoever held it, on all three exits, and never to a window that is gone | done | `test_idcm15_the_grab_goes_back_to_whoever_held_it`, `test_idcm15_a_dead_opener_is_not_grabbed`, `test_idcm15_closing_twice_reports_once` |
+| **IDC-M3.6** | the top row still fits inside `DATE_DIALOG_WIDTH_PX` with the button added | done | `test_idcm36_the_top_row_still_fits_inside_the_modal` |
+| **IDC-M4.1** | the guide and the spec describe the calendar | done | `docs/USER_GUIDE.md` (Dates, Quick date edit), `CHANGELOG.md`, the spec's Status section |
+| **IDC-H1** | the 📅 opens the calendar on all seven call sites and a picked date saves | **not done** | what cannot be measured here is on-screen placement and what the user sees: every window in this suite is withdrawn. Modality *is* asserted, at call level — `conftest` silences the real `grab_set` for the run, so IDC-M3.5 asserts the hand-back itself through a fake owner. An earlier version of this row said modality could not be measured either, which was wrong (F10, cold pass). The user's manual walk, in the spec's last section |
+
+One measurement, taken not assumed: the top row asks for its width from the
+geometry manager rather than from arithmetic, so the fit is checked on whatever
+platform the suite runs on — the ESD-M1.3 lesson, where a 12px margin computed
+on one machine was not a margin at all.

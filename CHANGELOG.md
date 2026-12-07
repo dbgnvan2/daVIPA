@@ -7,6 +7,18 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — a calendar on the date editors (2026-12-07)
+
+- **The Edit Start Date and Edit Due Date editors have a 📅 button.** It opens a
+  month calendar with `‹` `›` month navigation, so a date the **From today**
+  offsets do not reach no longer has to be counted out or typed. The chosen day
+  is highlighted, today is marked, and the week starts on your **first day of
+  week** setting. Clicking a day fills the field; **Save** still commits and a
+  dismissal still discards (`IDC-M1`, `IDC-M3`).
+- One calendar, not two. The month grid was private to the date-picker widget
+  used by Plan and the VSP week editors; it is now `MonthCalendarPopup` and both
+  surfaces draw it. The picker's interface is unchanged (`IDC-M2`).
+
 ### Fixed — a Weekly Tactic's week moves from wherever you change it (2026-12-07)
 
 - **Saving a new Start date on a Weekly Tactic in the Item Editor did not move
