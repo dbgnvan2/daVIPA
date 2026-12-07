@@ -2758,3 +2758,49 @@ asserted that `protocol("WM_DELETE_WINDOW")` was truthy, which it is without
 the fix — Tk's own handler measures as `<id>destroy`. The mutation that dropped
 the registration stayed green, which is how it was caught; the test now patches
 `cancel` on the class and asserts it runs.
+
+## One way to move a Weekly Tactic's week (WAS, 2026-12-07)
+
+Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. Opened as `ESD-A2` in
+`BACKLOG.md`, now retired to `docs/unused-docs/backlog_archive_2026-12-07.md`.
+`WAS` = `tests/test_week_action_date_sync.py` (every row below).
+
+| ID | Criterion | Status | Where | Proof |
+|---|---|---|---|---|
+| **WAS-M1.1** | after `update_action_item` moves a linked week item, `week_actions` holds its new start and end | done | `db_manager.py::_sync_week_action_range`, called from `_save_action_item` | `WAS::test_wasm11_the_editors_save_moves_the_week_action` |
+| **WAS-M1.2** | the sibling week items on other Annual Plan Elements move with it | done | same method, the second `UPDATE` | `WAS::test_wasm12_the_siblings_move_too` |
+| **WAS-M1.3** | an ordinary item, and a week item with no `week_action_id`, touch no `week_actions` row | done | same method, the guard on `item_type`/`week_action_id` | `WAS::test_wasm13_an_unlinked_item_syncs_nothing` |
+| **WAS-M1.4** | saving a linked week item without changing its dates rewrites nothing | done | same method, the equal-dates early return | `WAS::test_wasm14_an_unchanged_week_is_left_alone` |
+| **WAS-M2.1** | a move onto a week the Annual Plan Element already holds returns `False` and sets `last_week_collision` instead of raising | done | the sync runs inside `_save_action_item`'s existing `try`, so `_handle_week_collision` catches it | `WAS::test_wasm21_a_taken_week_is_refused_not_raised` |
+| **WAS-M2.2** | after that refusal the `week_actions` row and every item's dates are unchanged | done | `db_manager.py::_handle_week_collision` re-runs the sync after restoring the original dates | `WAS::test_wasm22_a_refused_move_writes_nothing` |
+| **WAS-M2.3** | a sibling's own collision refuses the whole save, leaving nothing half-written | done | one `UPDATE` for all siblings; the handler's re-sync puts the week action back | `WAS::test_wasm23_a_sibling_collision_rolls_the_save_back` |
+| **WAS-M2.4** | `reschedule_item`'s documented contract now holds for a linked item too | done | the week branch is deleted; a week item takes the ordinary path | `WAS::test_wasm24_the_linked_item_honours_the_documented_contract` |
+| **WAS-M2.5** | a save that fails part way leaves the `week_actions` row where it was, on the `refile=False` path too | done | `db_manager.py::update_action_item` wraps both branches in one `transaction()` | `WAS::test_wasm25_a_save_that_fails_part_way_leaves_the_week_action_alone` |
+| **WAS-M3.1** | a linked week item rescheduled to a Wednesday snaps to its week start | done | the deleted branch skipped `_normalize_week_item_dates`; the ordinary path does not | `WAS::test_wasm31_a_linked_week_item_snaps_like_any_other` |
+| **WAS-M3.2** | `week_actions` receives the snapped dates, never the raw request | done | the sync runs after the item's own row is written, so it reads the snapped dates off `item` | `WAS::test_wasm32_the_week_action_takes_the_snapped_dates` |
+| **WAS-M3.3** | `reschedule_history` records the snapped dates for a linked item | done | `db_manager.py::reschedule_item` re-reads the saved item before `_record_reschedule` | `WAS::test_wasm33_history_records_where_a_linked_item_landed` |
+| **WAS-M3.4** | a `None` new start keeps the week action's current start rather than clearing it | done | `reschedule_item`, the defaulting carried across from the deleted branch | `WAS::test_wasm34_a_none_start_keeps_the_week_actions_own_start` |
+| **WAS-M4.1** | `make_linked_week_item` makes a linked week item in one call | done | `tests/weekly_tactic_fixtures.py::make_week_action`, `::make_linked_week_item` | used by every row above |
+| **WAS-M4.2** | no `UPDATE week_actions` setting dates exists outside the new helper — exact count, not a floor | done | `_sync_week_action_range` is the only writer | `WAS::test_wasm42_one_place_writes_a_week_actions_date_range` |
+| **WAS-M4.3** | the "hook lives at one layer" assertions still pass unchanged | done | — | `tests/test_weekly_tactic_surfaces.py` (whole file, unchanged) |
+| **WAS-M4.4** | the records | done | this section, `CHANGELOG.md`, the spec's Status section, `BACKLOG.md` → `docs/unused-docs/backlog_archive_2026-12-07.md` | `tools/agents/check_docs_sync.py`; no test (no guard reads prose) |
+| **WAS-H1** | the VPS planning screens show the tactic in its new week after an editor Save | **not done** | — | no automated test is possible: every window in this suite is withdrawn, so a redraw of the Vision Planning Hub and the Set Wk Tactic label cannot be measured. The user's manual walk, in the spec's last section |
+
+WAS-M2.5 was not in the approved plan. The plan's step 3 decided to wrap every
+caller's save in one transaction, not only the re-filing branch; the mutation
+check then found that reverting that left all thirteen tests green, so the
+decision had nothing asserting it. The criterion was added rather than the
+decision dropped — without the wrapper the sync's two `UPDATE`s sit in
+SQLite's implicit transaction after a failure, uncommitted but not rolled
+back, and the next commit from anywhere flushes them.
+
+One mutation stayed green and no test was written for it: including the item's
+own row in the sibling `UPDATE`. It writes the dates that row already holds, so
+there is no behaviour to assert, and the comment in the code says so rather
+than claiming the exclusion is load-bearing.
+
+Why four defects lived in the deleted branch undetected: every existing week
+item fixture leaves `week_action_id` unset, so every existing test took the
+other path. `test_weekly_tactic_schema.py`'s two assertions on
+`reschedule_item`'s refusal contract passed, and were true, only on the path
+the tests happened to take.

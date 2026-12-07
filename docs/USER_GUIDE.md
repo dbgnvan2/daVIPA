@@ -1145,6 +1145,17 @@ APE Week Assignment behavior:
 - **Week Start selector** — What: Always includes the current week plus up to 3 future week starts, even when no weekly tactics exist there yet. Why: Lets you create a weekly tactic for the current or near-future week without being limited to existing records.
 - **Create weekly assignments** — What: `Add Weekly Tactic` under the right panel asks which month-assigned APE the tactic is for, or drag a left-side row onto the right panel. Both paths report what happened on the status line, including a week that already had a tactic for that APE. Why: Mirrors the same assignment pattern used by the Year → Quarter and Quarter → Month screens.
 - **Weekly tactic actions** — What: Each right-hand row carries its own `Edit` and `Delete`, and a double-click on the row opens the editor. The three bottom buttons this tab used to have are gone (2026-11-11): `Edit Weekly Tactic` opened the same editor as the double-click, `Delete Weekly` called the same delete as the row's own, and `Add Action Item` created an Action Item this panel cannot display — that button belongs to APE Week Actions, which has it. Why: One route to each action, on the row it acts on.
+- **Moving a weekly tactic to another week** — What: Change its Start date, from
+  either surface — the row's Start cell on a list screen, or the Item Editor's
+  Dates tab — and the tactic's whole week moves: the week it is filed under, and
+  any tactic for another Annual Plan Element sharing that week. The date snaps to
+  the Monday of the week you pick, so a mid-week date is read as "that week". If
+  the Annual Plan Element already has a tactic in the week you are moving to, the
+  move is refused and nothing changes. Why: Until 2026-12-07 the Item Editor's
+  Save moved the tactic's own dates but not the week it was filed under, so the
+  planning screens went on showing the week it had left; a list row's Start edit
+  moved the week but stored mid-week dates and failed halfway on a week that was
+  already taken.
 - New daily item title format: `Weekly Title Prefix - Action Item Title`.
 - Prefix shortening rule: first two pipe-delimited parts become initials.
   - Example: `Purposeful Work|Living Systems|Blog` → `PW|LS|Blog`.

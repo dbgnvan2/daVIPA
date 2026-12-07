@@ -7,6 +7,24 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a Weekly Tactic's week moves from wherever you change it (2026-12-07)
+
+- **Saving a new Start date on a Weekly Tactic in the Item Editor did not move
+  the tactic's week.** The item's own dates moved; the week it belonged to did
+  not, so the Vision Planning Hub and the Set Wk Tactic label went on showing
+  the week it had left. Changing the Start date from a list row did move the
+  week. The same gesture now persists the same way from either surface
+  (`WAS-M1`).
+- **Moving a Weekly Tactic onto a week its Annual Plan Element already has a
+  tactic in used to fail halfway.** The week range moved to the new week while
+  every tactic stayed in the old one, and the error went to the log with no
+  message on screen. It is now refused cleanly, with both tactics left where
+  they were and the week range untouched (`WAS-M2`).
+- **A Weekly Tactic rescheduled to a mid-week date was stored on that date**
+  instead of snapping to its week start, which is what every other path does.
+  It snaps now, and the reschedule history records where it actually landed
+  rather than what was asked for (`WAS-M3`).
+
 ### Fixed — closing a dialog no longer destroys what it was editing (2026-12-05)
 
 - **Dismissing the Start or Due date editor with the window's close button

@@ -110,6 +110,7 @@ so the fixtures get a helper for that (`WAS-M4.1`).
 | WAS-M2.2 | After that refusal the `week_actions` row is **unchanged**, and so are every item's dates — the partial write of WAS-F2 is gone | `::test_wasm22_a_refused_move_writes_nothing` |
 | WAS-M2.3 | A sibling's own collision refuses the whole save the same way, leaving nothing half-written | `::test_wasm23_a_sibling_collision_rolls_the_save_back` |
 | WAS-M2.4 | `reschedule_item`'s docstring promise now holds on both branches — the two existing tests in `test_weekly_tactic_schema.py` still pass, and the same assertions hold for a *linked* item | `::test_wasm24_the_linked_item_honours_the_documented_contract` |
+| WAS-M2.5 | A save that fails part way through the sync leaves the `week_actions` row where it was, on the `refile=False` path too | `::test_wasm25_a_save_that_fails_part_way_leaves_the_week_action_alone` |
 
 ### WAS-M3 — one set of dates, snapped
 
@@ -136,6 +137,17 @@ so the fixtures get a helper for that (`WAS-M4.1`).
   which is what those screens query, but that the Vision Planning Hub and the
   Set Wk Tactic label actually redraw is a screen behaviour behind a real
   window. **Your manual walk**, below.
+
+### Added during the build, not in the approved plan
+
+**WAS-M2.5.** The plan's step-3 decision was to wrap *every* caller's save in
+one transaction, not only the re-filing branch. The mutation check found that
+reverting `update_action_item` to its old per-branch transaction left all
+thirteen tests green, so that decision had nothing asserting it. The criterion
+and its test were added rather than the decision dropped: without the wrapper
+the two `UPDATE`s sit in SQLite's implicit transaction after a failure —
+uncommitted but not rolled back — and the next commit from anywhere flushes
+them. The `refile=False` caller is the Google Calendar importer.
 
 ## Implementation order
 
@@ -183,6 +195,28 @@ That is the intent — one hook — but it is the step most likely to surprise,
 and `tests/test_weekly_tactic_surfaces.py` plus `test_weekly_tactic_linking.py`
 are the files that would notice. Both run in step 3's verification, not at the
 end.
+
+## Status, 2026-12-07
+
+**Built.** Fifteen of the sixteen code-testable criteria are `done` and
+`WAS-M4.4` is this record; `WAS-H1` is not code-testable and waits on the
+manual walk below. Commits `b1bb4e8` (src) and `9d1dc79` (tests); the criteria
+and the tests that prove each are in `docs/spec_coverage.md`.
+
+Eight of the fourteen tests were red against the old code, each for its own
+measured reason. Verification: `tests/test_week_action_date_sync.py` plus
+`test_weekly_tactic_surfaces.py`, `test_weekly_tactic_linking.py`,
+`test_weekly_tactic_schema.py`, `test_weekly_tactic_dedupe.py`,
+`test_database.py`, `test_today_pin.py`, `test_vps_integration.py` and the five
+repo guards — 340 passed, 1 skipped (a CI-only display check). Seven mutations
+run: dropping the sync call from the save (4 red), dropping the no-op early
+return (1), dropping the collision-path re-sync (1), dropping the sibling
+`UPDATE` (2), dropping `reschedule_item`'s `None`-date defaulting (1), and
+reverting the transaction wrapper (1, after WAS-M2.5 was added). The seventh,
+including the item's own row in the sibling `UPDATE`, stayed green and no test
+was written for it: it writes the dates the row already holds, so there is no
+behaviour to assert. The comment in the code says so rather than claiming the
+exclusion is load-bearing.
 
 ## Manual walk (after approval and implementation)
 

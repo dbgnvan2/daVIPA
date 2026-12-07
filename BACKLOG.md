@@ -26,27 +26,15 @@ features, and the long-standing bugs, requests and user stories at the end.
 ## Follow-ups from the Start Date modal batch (filed 2026-12-05)
 
 Spec: `docs/spec_2026-12-05_editor_start_date_modal.md`. They came out of that
-batch's cold sweeps. Two are closed and filed to
-`docs/unused-docs/backlog_archive_2026-12-05.md`: `ESD-F1`, dismissal clearing
-the date, fixed inside the batch, and `ESD-A1`, the same hole in
-`InlinePriorityDialog`, fixed straight after it. `ESD-A2` is what is left.
-
-- **ESD-A2 — the editor's Save does not move a Weekly Tactic's week range;
-  a list row's Start edit does.** `reschedule_item` has a branch for
-  `item_type == "week" and week_action_id` that updates
-  `week_actions.week_start_date/week_end_date` and every sibling week item
-  (`db_manager.py:1276-1310`). `update_action_item`, which is what the item
-  editor's Save calls, has no equivalent: `_refile_into_weekly_tactic`
-  early-returns for a week item (`db_manager.py:532-537`) and only the
-  `action_items` row is written, snapped to week bounds. So the same gesture
-  persists differently depending on the surface — from a list row the week
-  range moves, from the editor it does not, leaving the VPS planning screens
-  and the Set Wk Tactic label showing the old week. Pre-existing for typing and
-  for `-`/`+`/`T`; `ESD-M2`'s button makes the two gestures look like one.
-  Verified by reading both paths, **not** by a test — writing one (open the
-  editor on a week item with a `week_action_id`, set Start to another week,
-  save, assert the `week_actions` row and the siblings moved) is the first step
-  of this item. Medium.
+batch's cold sweeps. **All three are now closed**, and this section is kept
+only as the pointer to where they went. `ESD-F1`, dismissal clearing the date,
+fixed inside the batch, and `ESD-A1`, the same hole in `InlinePriorityDialog`,
+fixed straight after it, are filed to
+`docs/unused-docs/backlog_archive_2026-12-05.md`. `ESD-A2`, the editor's Save
+not moving a Weekly Tactic's week range, is filed to
+`docs/unused-docs/backlog_archive_2026-12-07.md`: it was closed by the `WAS`
+batch (`docs/spec_2026-12-07_week_action_date_sync.md`), which found three
+further defects in the code it named.
 
 ## Follow-ups from the editor text panels batch (filed 2026-12-03)
 
