@@ -580,8 +580,15 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
             # because they already disagreed with the week action before this
             # save. Reported, not raised: raising here escaped through the
             # transaction with last_week_collision still None, so every surface
-            # said nothing and a drag loop aborted mid-way (P2/P6). The
-            # transaction's rollback leaves the database as it was found.
+            # said nothing and a drag loop aborted mid-way (P2/P6).
+            #
+            # Swallowing it is not a rollback, and an earlier comment here
+            # claimed it was. The save still commits: transaction() rolls back
+            # only on an exception it sees. What commits is the consistent
+            # half -- the item's own row and its week action both back on the
+            # dates the item kept -- plus whichever sibling the index refused
+            # left where it already was. Asserted end-to-end by
+            # test_wasf6_a_sibling_that_cannot_move_back_is_reported_not_raised.
             #
             # The attribution is not changed here on purpose. It names what the
             # user's save ran into first, which is ``exc``; a failure of the

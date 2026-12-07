@@ -101,15 +101,22 @@ class ItemEditorFormMixin:
     def apply_new_item_fields(self, item: ActionItem) -> None:
         """The fields that only a brand-new row gets, on both insert paths.
 
-        ``week_action_id`` is live, not dead. This docstring said it was "the
-        dead legacy FK (WT-F6): NULL on every row and pointing at an empty
-        table" until 2026-12-07, which was the opposite of the truth on the
-        docstring of the code that sets it:
-        ``vps_manager_planning.auto_create_action_items_from_steps`` stamps it
-        on every item it creates from a Week Action's steps, and the WAS batch
-        turned it into the link an item save follows to move a Weekly Tactic's
-        week. Carried on *both* insert paths, so the two cannot disagree about
-        it.
+        ``week_action_id`` is written here, and what it is worth is measured
+        rather than asserted. This docstring called it "the dead legacy FK
+        (WT-F6): NULL on every row and pointing at an empty table"; a correction
+        on 2026-12-07 called it live; both overstated their case.
+
+        What is true: one code path stamps it —
+        ``vps_manager_planning.auto_create_action_items_from_steps``, on the
+        *daily* items it creates from a Week Action's steps — and the WAS batch
+        made an item save follow it to move a Weekly Tactic's week. What is also
+        true: on the user's database there are no such rows. 1022 action items,
+        none with a ``week_action_id``, and no ``week_actions`` rows for one to
+        point at (re-measured 2026-12-07; the counts and the full path audit are
+        in the spec's WAS-F4 section, the open question is ``WAS-A4``). So the
+        column is reachable in code and empty in practice.
+
+        Carried on *both* insert paths, so the two cannot disagree about it.
         Spec: docs/spec_2026-12-07_week_action_date_sync.md
         """
         item.week_action_id = getattr(self, "week_action_id", None)
