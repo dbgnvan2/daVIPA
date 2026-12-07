@@ -38,9 +38,40 @@ further defects in the code it named.
 
 ## Follow-ups from the week action date sync batch (filed 2026-12-07)
 
-Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. The two cold passes'
-findings that are not this batch's own code. Four more of their findings were
+Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. The cold passes'
+findings that are not this batch's own code. Five more of their findings were
 fixed inside the batch and are recorded there, not here.
+
+- **WAS-A4 — nothing links a Weekly Tactic to a week action, so the WAS sync is
+  inert.** Measured 2026-12-07: both week-item creators leave
+  `week_action_id` unset, no migration backfills it, and the user's database
+  holds 1022 action items, 25 of them week items, 0 linked and 0 `week_actions`
+  rows. Decide whether a
+  tactic *should* belong to a week action (the VPS planning screens read
+  `week_actions.week_start_date`, so the two would have to agree) and, if so,
+  which code links it. Until then WAS-M1 guards a shape the app cannot build
+  and `WAS-H1`'s walk cannot be performed. Full measurement in the spec's
+  WAS-F4 section. Medium — it decides whether the subsystem has a user.
+- **WAS-A5 — a startup backfill aborts on one unsnappable week item.**
+  `db_manager.py::backfill_action_item_segments` (~:2820) loops rows with no
+  per-row `try`, inside one transaction committed at the end, and `app.py:85`
+  calls it on every launch. One row the week snapper refuses ends the loop
+  before any commit, so *no* item gets its segment, and the only report is
+  `print("[WARN] …")` to stdout — the app window shows nothing. Symptom: "my
+  items lost their colours", every launch, silently (P2/P6). Pre-existing and
+  reachable today; the WAS batch did not touch it. Medium.
+- **WAS-A6 — a refused save can still relocate another plan element's tactic.**
+  The recovery re-sync in `_handle_week_collision` writes the siblings to the
+  dates the item kept, which moves a tactic in a *different* plan element that
+  the user did not touch and is not told about. Only reachable on the linked
+  shape `WAS-A4` describes. Low until that exists.
+- **WAS-A7 — the sync can drag a week action off its month tactic's grid.**
+  `week_actions` has no unique constraint on `(month_tactic_id,
+  week_start_date)`, so moving one row of an auto-created four-week grid leaves
+  two weeks on the same start and a gap where it came from, and the week
+  action's own step items stay on the old week. Multi-element sibling moves on a
+  *successful* save are unbounded and unlogged beyond a count. Only reachable on
+  the linked shape. Low until then.
 
 - **WAS-A1 — a multi-item drag reports at most one refused week.**
   `screens/drag_schedule.py` calls `reschedule_item` per item inside

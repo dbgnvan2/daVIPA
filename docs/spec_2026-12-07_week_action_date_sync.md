@@ -376,9 +376,64 @@ there is no behaviour to assert, and the comment in the code says so rather
 than claiming the exclusion is load-bearing. One line is asserted by nothing
 and is not pretended otherwise: the sibling-count log.
 
+## WAS-F4 — nothing in the app links a Weekly Tactic to a week action
+
+**Measured 2026-12-07 by the third cold pass and re-checked by hand. This is
+the batch's premise, and it does not hold today.** The sync propagates a move
+through `action_items.week_action_id` on a row whose `item_type` is `week`, and
+no code path produces that row:
+
+- Both week-item creators leave the column unset —
+  `src/getmoredone/weekly_tactic.py:564` and
+  `src/getmoredone/vps_manager.py:1102`.
+- Every other writer of the column produces *daily* items, or copies the column
+  without touching `item_type`: `vps_manager_planning.py:922,986`,
+  `screens/item_editor_form.py:115`, `screens/item_editor.py:1946`,
+  `db_manager.py:959`, `screens/vps_planning.py:1055`. `db_manager.py:3089` is
+  the row-to-`ActionItem` mapper, a read.
+- No migration backfills it. `vps_schema.py:748-751` adds the column and stops.
+- The user's own database, read at `mode=ro`: **1022 action items, 25 of them
+  week items, 0 rows of any kind with a `week_action_id`, and 0 `week_actions`
+  rows for one to point at.**
+
+So the shape WAS-M1 keeps in step is one the running app cannot currently
+produce, and `tests/weekly_tactic_fixtures.py::make_linked_week_item` builds it
+by hand. What this batch changed that *is* reachable today: `reschedule_item`
+no longer holds a second, broken copy of the week logic (WAS-F1 to WAS-F3 were
+real defects in code the app runs), the collision is reported rather than
+raised, and the Item Editor can say no (WAS-M2.11, WAS-M2.12) — a week
+collision needs only two week items in one plan element in the same week, which
+the re-snap on a `first_day_of_week` change can produce.
+
+ESD-A2, which asked for this batch, described the asymmetry by reading both
+paths and said so: "Verified by reading both paths, **not** by a test". The
+reading was right about the two code paths and wrong about one of them being
+reachable.
+
+**The open question is not in this batch's scope**: whether a Weekly Tactic
+*should* belong to a week action, and if so which code should link it. Filed as
+`WAS-A4`.
+
+## WAS-F3 (third pass) — not a defect
+
+The third pass reported that `save_item`'s `return False` on a refused week sits
+ahead of `_apply_project_link`, discarding a Project the user picked in the same
+dialog. Checked and rejected: `moved is False` is reachable only for a week
+item (`_handle_week_collision` re-raises for any other `item_type`), and a week
+item cannot be filed under a Project at all — `link_item_to_project_exclusive`
+calls `_refuse_if_weekly_tactic` (PL6,
+`tests/test_project_multi_link.py::test_f2_filing_never_strips_a_weekly_tactics_plan_element`).
+There is no link to discard. Reordering the two was written and reverted,
+because on that path it would replace the week notice with `Error: …`.
+
 ## Manual walk (after approval and implementation)
 
 Quit the app and relaunch from source — no hot reload.
+
+**Steps 1 to 3 cannot be performed.** They begin "find a Weekly Tactic that
+belongs to a week action", and there are none — see WAS-F4 above for the counts.
+They are kept as written because they are the walk for the day something links
+the two. Step 4 stands on its own and is the one to walk.
 
 1. Vision Planning Hub → find a Weekly Tactic that belongs to a week action.
    Note its week.

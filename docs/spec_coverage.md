@@ -2791,7 +2791,7 @@ Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. Opened as `ESD-A2` in
 | **WAS-M4.2** | no `UPDATE week_actions` setting dates exists outside the new helper — exact count, not a floor | done | `_sync_week_action_range` is the only writer | `WAS::test_wasm42_one_place_writes_a_week_actions_date_range` |
 | **WAS-M4.3** | the "hook lives at one layer" assertions still pass unchanged | done | — | `tests/test_weekly_tactic_surfaces.py` (whole file, unchanged) |
 | **WAS-M4.4** | the records | done | this section, `CHANGELOG.md`, the spec's Status section, `BACKLOG.md` → `docs/unused-docs/backlog_archive_2026-12-07.md` | `tools/agents/check_docs_sync.py`; no test (no guard reads prose) |
-| **WAS-H1** | the VPS planning screens show the tactic in its new week after an editor Save | **not done** | — | no automated test is possible: every window in this suite is withdrawn, so a redraw of the Vision Planning Hub and the Set Wk Tactic label cannot be measured. The user's manual walk, in the spec's last section |
+| **WAS-H1** | the VPS planning screens show the tactic in its new week after an editor Save | **not done, and not performable** | — | no automated test is possible: every window in this suite is withdrawn, so a redraw of the Vision Planning Hub and the Set Wk Tactic label cannot be measured. The manual walk cannot be done either — it starts by finding a Weekly Tactic that belongs to a week action, and no code in the app links the two (1022 action items in the user's database, 25 of them week items, 0 linked, 0 `week_actions` rows). See the spec's WAS-F4 section; the open question is `WAS-A4` |
 
 WAS-M2.11 and WAS-M2.12 came from a **second** cold pass, in a different
 failure family (test quality and the surface contract), required by
