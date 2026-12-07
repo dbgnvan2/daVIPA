@@ -27,6 +27,17 @@ from .weekly_tactic_logging import get_weekly_tactic_logger
 
 logger = get_weekly_tactic_logger()
 
+# WT-INV5's partial unique index, as SQLite names it in the IntegrityError it
+# raises: action_items(annual_plan_element_id, start_date) WHERE item_type =
+# 'week'. The collision handler matches on this so it cannot mistake another
+# constraint for an occupied week (WAS-F5).
+# Spec:  docs/spec_2026-12-07_week_action_date_sync.md#was-m2
+# Tests: tests/test_week_action_date_sync.py
+WEEK_UNIQUE_CONSTRAINT = (
+    "UNIQUE constraint failed: action_items.annual_plan_element_id, "
+    "action_items.start_date"
+)
+
 
 class DayStartStepError(ValueError):
     """PD-M14.4 -- Day Start moved by part of a box while blocks are planned."""
@@ -399,15 +410,15 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
             # WAS-M1 — inside the same try, so a week that cannot move takes
             # the collision path rather than raising, whichever of the two
             # writes the index refuses.
-            self._sync_week_action_range(item)
+            self._sync_week_action_range(item, original_dates)
         except sqlite3.IntegrityError as exc:
             self._handle_week_collision(item, original_dates, exc)
 
         self._commit_unless_in_transaction()
         return self.last_week_collision is None
 
-    def _sync_week_action_range(self, item: ActionItem) -> None:
-        """WAS-M1 — keep a week action, and its week items, on one week.
+    def _sync_week_action_range(self, item: ActionItem, previous_dates) -> None:
+        """WAS-M1 — carry a week item's *move* to its week action and siblings.
 
         Purpose: a Weekly Tactic's dates *are* its week. When one moves, the
                  ``week_actions`` row it belongs to and that row's other week
@@ -417,30 +428,45 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         Spec:    docs/spec_2026-12-07_week_action_date_sync.md#was-m1
         Tests:   tests/test_week_action_date_sync.py
 
-        The single place this write happens, asserted by
+        The only place an *item save* writes a ``week_actions`` date range,
+        asserted for ``db_manager.py`` by
         ``test_wasm42_one_place_writes_a_week_actions_date_range``.
-        ``reschedule_item`` used to hold a second copy that snapped nothing,
-        caught nothing and rolled back nothing (WAS-F1 to WAS-F3); it now
-        reaches this through ``update_action_item`` like every other surface.
+        ``vps_manager_planning.update_week_action`` is the other writer in the
+        codebase: it is how the Week Action editor sets the range directly, and
+        the AST guard cannot see it (a dynamic ``SET`` clause), so it is named
+        here instead. ``reschedule_item`` used to hold a third copy that snapped
+        nothing, caught nothing and rolled back nothing (WAS-F1 to WAS-F3); it
+        now reaches this through ``update_action_item`` like every other
+        surface.
+
+        ``previous_dates`` is the ``(start_date, due_date)`` the row held before
+        this save, or ``None`` for a create. **The move is what propagates, not
+        the disagreement.** Syncing whenever the row merely differed from the
+        item made a save that changed only the title revert a deliberate edit in
+        the Week Action editor, and reported it as a clean ``True`` (WAS-F4,
+        found by the cold pass). A create propagates nothing either: a new
+        tactic joins the week it is filed under, it does not move it.
 
         Called after the item's own row is written, so ``item`` already carries
         the snapped dates and this cannot disagree with the snapper about what
         the week is.
         """
         if item.item_type != "week" or not item.week_action_id:
+            # Both halves are load-bearing. An ordinary item can carry a
+            # week_action_id -- vps_manager_planning.auto_create_action_items_
+            # from_steps gives every step item one -- and without the item_type
+            # half, renaming such a step would drag the whole week onto that
+            # step's single day.
             return
-
-        current = self.db.conn.execute(
-            "SELECT week_start_date, week_end_date FROM week_actions WHERE id = ?",
-            (item.week_action_id,),
-        ).fetchone()
-        if current is None:
+        if not item.start_date or not item.due_date:
+            # Clearing a week item's dates is not a week move, and writing NULL
+            # into week_actions trips its NOT NULL constraint, which the
+            # collision handler then reported to the user as an occupied week
+            # (WAS-F5).
             return
-
-        if (current["week_start_date"], current["week_end_date"]) == (
-                item.start_date, item.due_date):
-            # WAS-M1.4 — a save that did not move the week leaves the row
-            # alone, so an ordinary edit does not churn its updated_at.
+        if previous_dates is None or (item.start_date, item.due_date) == previous_dates:
+            # WAS-M1.4 — this save did not move the week, so nothing is
+            # rewritten and no updated_at churns.
             return
 
         now = datetime.now().isoformat()
@@ -456,15 +482,30 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         # moment ago; including it would set the same dates, so no test can see
         # the difference and none asserts it. What does matter: one statement,
         # so SQLite applies it to every sibling or to none -- a sibling that
-        # cannot move takes the whole save down with it.
-        self.db.conn.execute(
-            """
-            UPDATE action_items
-            SET start_date = ?, due_date = ?, updated_at = ?
-            WHERE week_action_id = ? AND item_type = 'week' AND id <> ?
-            """,
-            (item.start_date, item.due_date, now, item.week_action_id, item.id),
-        )
+        # cannot move takes the whole save down with it. The flag tells the
+        # collision handler which of the two writes the index refused, so the
+        # notice does not blame the user's own plan element for a clash in
+        # somebody else's.
+        self._week_sync_refused_a_sibling = False
+        try:
+            cursor = self.db.conn.execute(
+                """
+                UPDATE action_items
+                SET start_date = ?, due_date = ?, updated_at = ?
+                WHERE week_action_id = ? AND item_type = 'week' AND id <> ?
+                """,
+                (item.start_date, item.due_date, now, item.week_action_id, item.id),
+            )
+        except sqlite3.IntegrityError:
+            self._week_sync_refused_a_sibling = True
+            raise
+        if cursor.rowcount:
+            # P2 — a save that moved somebody else's tactic says so.
+            logger.info(
+                "[weekly_tactic] week item %s moved to %s; %d sibling week "
+                "item(s) on the same week action moved with it",
+                item.id, item.start_date, cursor.rowcount,
+            )
 
     def _handle_week_collision(self, item: ActionItem, original_dates, exc):
         """WT-M1.C.5 — a re-snapped week collided with an existing tactic.
@@ -489,6 +530,14 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         if item.item_type != "week" or original_dates is None:
             raise exc
 
+        if WEEK_UNIQUE_CONSTRAINT not in str(exc):
+            # Only the week index is a week collision. Widening the save's
+            # ``try`` to take in the week_actions write let other constraints
+            # -- a NOT NULL among them -- be reported to the user as "that week
+            # is taken", with the real error buried in the dict (WAS-F5).
+            raise exc
+
+        from_sibling = getattr(self, "_week_sync_refused_a_sibling", False)
         snapped = (item.start_date, item.due_date)
         if snapped == original_dates:
             # The dates did not move, so the clash is not about the week at all.
@@ -497,28 +546,38 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         item.start_date, item.due_date = original_dates
         try:
             self._write_action_item(item)
-            # WAS-M2.2 — the refused save may have moved the week action before
-            # the write that failed. Re-running the sync with the dates the item
-            # is keeping puts it back; it is a no-op when nothing moved, because
-            # the sync returns early once the row already agrees with the item.
-            # Without this the week action was left naming a week none of its
-            # items occupied, which is the state WAS-F2 measured.
-            self._sync_week_action_range(item)
         except sqlite3.IntegrityError:
             # The original dates collide too — this was never a re-snap problem.
             item.start_date, item.due_date = snapped
             raise exc
 
+        try:
+            # WAS-M2.2 — the refused save may have moved the week action before
+            # the write that failed. Re-running the sync with the dates the item
+            # is keeping puts it back.
+            self._sync_week_action_range(item, snapped)
+        except sqlite3.IntegrityError:
+            # WAS-F6 — the siblings cannot take the restored dates either,
+            # because they already disagreed with the week action before this
+            # save. Reported, not raised: raising here escaped through the
+            # transaction with last_week_collision still None, so every surface
+            # said nothing and a drag loop aborted mid-way (P2/P6). The
+            # transaction's rollback leaves the database as it was found.
+            from_sibling = True
         self.last_week_collision = {
             "item_id": item.id,
             "kept_start": original_dates[0],
             "rejected_start": snapped[0],
             "error": str(exc),
+            "source": "sibling" if from_sibling else "item",
         }
         logger.warning(
-            "[weekly_tactic] week item %s could not move to %s — a tactic "
-            "already occupies that week for this Annual Plan Element; kept %s",
-            item.id, snapped[0], original_dates[0],
+            "[weekly_tactic] week item %s could not move to %s — %s; kept %s",
+            item.id, snapped[0],
+            "another week item sharing its week action cannot move to that week"
+            if from_sibling else
+            "a tactic already occupies that week for this Annual Plan Element",
+            original_dates[0],
         )
 
     def _write_action_item(self, item: ActionItem):

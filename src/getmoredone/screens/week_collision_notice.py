@@ -58,9 +58,27 @@ def _parent_not_on_top(parent: Any):
 
 
 def describe_week_collision(collision: Optional[dict]) -> Optional[str]:
-    """One sentence naming what did not move, or None if nothing collided."""
+    """One sentence naming what did not move, or None if nothing collided.
+
+    Two sentences, because there are two clashes. The refusal can come from the
+    item's own plan element, or from another week item sharing its week action
+    -- which lives in a *different* plan element, since one element cannot hold
+    two week items in the same week. Giving both the first wording sent the
+    user to check their own element's week, where they found it free
+    (WAS-F5).
+    Spec:  docs/spec_2026-12-07_week_action_date_sync.md#was-m2
+    Tests: tests/test_week_action_date_sync.py
+    """
     if not collision:
         return None
+    if collision.get("source") == "sibling":
+        return (
+            "Another Weekly Tactic sharing this week could not move to that "
+            f"week, so the tactic stayed on {collision.get('kept_start')} "
+            f"instead of moving to {collision.get('rejected_start')}. "
+            "Tactics that share a week move together, and one of them is "
+            "blocked by its own plan element."
+        )
     return (
         "That week already has a Weekly Tactic for this Annual Plan Element, "
         f"so the tactic stayed on {collision.get('kept_start')} instead of "
