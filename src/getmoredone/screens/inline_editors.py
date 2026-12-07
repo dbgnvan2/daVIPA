@@ -10,6 +10,7 @@ from ..app_settings import AppSettings
 from ..date_utils import increment_date
 from ..models import PriorityFactors, priority_score_label
 from ..theme import button_style
+from ..widgets.date_picker import MonthCalendarPopup
 
 # Quick "days from today" offsets shown below the date field. Each button sets
 # the date to today + N (weekend-aware). Kept here as config rather than inline
@@ -79,7 +80,13 @@ class InlineDateDialog(ctk.CTkToplevel):
 
         self.date_var = ctk.StringVar(value=initial_date or "")
 
-        row = ctk.CTkFrame(self, fg_color="transparent")
+        #: The open calendar, or None. IDC-M3.4 -- one window per dialog.
+        self.calendar_popup = None
+
+        # Held on self so IDC-M3.6 can measure the row rather than guess at it,
+        # the same way ESD-M1.3 measures the ladder below.
+        self.entry_row = ctk.CTkFrame(self, fg_color="transparent")
+        row = self.entry_row
         row.pack(fill="x", padx=10, pady=(12, 6))
 
         self.entry = ctk.CTkEntry(row, textvariable=self.date_var, width=220)
@@ -89,6 +96,17 @@ class InlineDateDialog(ctk.CTkToplevel):
         ctk.CTkButton(row, text="Today", width=70, command=lambda: self.set_today(0)).pack(side="left", padx=3)
         ctk.CTkButton(row, text="-1", width=55, command=lambda: self.adjust(-1)).pack(side="left", padx=3)
         ctk.CTkButton(row, text="Clear", width=60, **button_style("secondary"), command=self.clear).pack(side="left", padx=3)
+
+        # IDC-M3.1 -- the calendar. Every other way to a date here is relative
+        # to today or typed by hand, so "the third Tuesday of March" meant
+        # counting days. Added beside the others; nothing was removed, renamed
+        # or moved to make room (docs/AGENT_UI_REGRESSION_POLICY.md), and
+        # IDC-M3.6 measures that the row still fits.
+        # Spec:  docs/spec_2026-12-07_inline_date_calendar.md#idc-m3
+        # Tests: tests/test_inline_date_calendar.py
+        self.calendar_btn = ctk.CTkButton(
+            row, text="📅", width=40, command=self.open_calendar)
+        self.calendar_btn.pack(side="left", padx=3)
 
         # Days-from-today ladder: each button sets the date to today + N.
         # Held on self so ESD-M1.3 can measure the row rather than guess at it.
@@ -105,6 +123,51 @@ class InlineDateDialog(ctk.CTkToplevel):
         actions.pack(fill="x", padx=10, pady=(4, 10))
         ctk.CTkButton(actions, text="Save", width=80, **button_style("primary"), command=self.save).pack(side="right", padx=3)
         ctk.CTkButton(actions, text="Cancel", width=80, **button_style("secondary"), command=self.cancel).pack(side="right", padx=3)
+
+    def open_calendar(self):
+        """Open the month grid on whatever date the field currently holds.
+
+        The grid is ``MonthCalendarPopup``, the same one the three
+        ``DatePickerButton`` surfaces draw -- extracted from that widget rather
+        than copied, so there is one calendar in this app and not two
+        (decision D1).
+
+        Picking a day fills the field and nothing more. ``Save`` is what
+        commits here and a dismissal is a cancel, which is ESD-F1's whole
+        point, so a calendar that saved on a click would be a second and
+        quieter commit path on the dialog written to stop exactly that
+        (decision D3).
+        Spec:  docs/spec_2026-12-07_inline_date_calendar.md#idc-m3
+        Tests: tests/test_inline_date_calendar.py
+        """
+        if self.calendar_popup is not None and self.calendar_popup.winfo_exists():
+            self.calendar_popup.lift()
+            return
+
+        self.calendar_popup = MonthCalendarPopup(
+            self,
+            # F1 (cold pass) -- through this dialog's own parser, not raw. The
+            # field also accepts ``03/04/2027`` and ``03/04``, which
+            # ``_current_date`` and ``adjust`` already resolve; handing the raw
+            # string to a popup that only reads ISO opened the calendar on this
+            # month while Save wrote the date the user had typed, so the two
+            # controls in one dialog disagreed about what the field said. None
+            # when it is not a date yet, which opens the calendar on today with
+            # nothing highlighted (IDC-M1.4).
+            initial_date=self._parse_date(self._entry_raw()),
+            on_pick=self._set_entry_value,
+            on_close=self._forget_calendar,
+            # F6 (cold pass) -- the highlight follows the field while the
+            # calendar is open, which is what the grid did before it was
+            # extracted.
+            selected_provider=lambda: self._parse_date(self._entry_raw()),
+            # F15 (cold pass) -- under the button, not under the whole window.
+            anchor_widget=self.calendar_btn,
+        )
+
+    def _forget_calendar(self):
+        """Drop the reference when the calendar goes down, however it went."""
+        self.calendar_popup = None
 
     def _entry_raw(self) -> str:
         return (self.entry.get() or "").strip()

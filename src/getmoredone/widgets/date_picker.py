@@ -16,12 +16,15 @@ passed, so the popup now follows the active theme.
 """
 
 import calendar
+import logging
 from datetime import date, datetime
-from typing import Callable, List, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 
 import customtkinter as ctk
 
 from ..theme import button_style, semantic_colors
+
+logger = logging.getLogger(__name__)
 
 DATE_FORMAT = "%Y-%m-%d"
 DEFAULT_FIRST_DAY_OF_WEEK = 0  # Monday, matching AppSettings.first_day_of_week
@@ -70,6 +73,23 @@ def _parse_date(value: str) -> Optional[date]:
         return None
 
 
+def coerce_date(value) -> Optional[date]:
+    """A ``date`` from a string, a date, a datetime, or None from anything else.
+
+    The popup is handed whatever a date field currently holds, which on the
+    Edit Start Date modal is free text the user is part way through typing.
+    Spec:  docs/spec_2026-12-07_inline_date_calendar.md#idc-m1
+    Tests: tests/test_inline_date_calendar.py
+    """
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        return _parse_date(value)
+    return None
+
+
 class DatePickerButton(ctk.CTkFrame):
     """A date entry with a calendar popup."""
 
@@ -92,12 +112,12 @@ class DatePickerButton(ctk.CTkFrame):
         super().__init__(parent, **kwargs)
 
         self.on_date_changed = on_date_changed
-        self.calendar_popup = None
+        #: The open ``MonthCalendarPopup``, or None. Public because
+        #: ``tests/test_date_picker.py`` reaches for it; measured across
+        #: ``src/``, the screens holding a picker call only ``set_date``,
+        #: ``get_date`` and ``grid``.
+        self.calendar_popup: Optional["MonthCalendarPopup"] = None
         self._settings = settings
-        self._visible_year: Optional[int] = None
-        self._visible_month: Optional[int] = None
-        self._header_labels: List[str] = []
-        self._grid_frame = None
 
         # Configure grid
         self.grid_columnconfigure(0, weight=1)
@@ -164,54 +184,177 @@ class DatePickerButton(ctk.CTkFrame):
             self.on_date_changed(date_str)
 
     # ------------------------------------------------------------------
-    # Settings
-    # ------------------------------------------------------------------
-
-    def _first_day_of_week(self) -> int:
-        """Resolve first-day-of-week from injected settings, else from disk."""
-        if self._settings is None:
-            try:
-                from ..app_settings import AppSettings
-                self._settings = AppSettings.load()
-            except Exception:
-                # Settings are a preference, not a precondition for picking a date.
-                return DEFAULT_FIRST_DAY_OF_WEEK
-        return normalize_first_day_of_week(
-            getattr(self._settings, "first_day_of_week", DEFAULT_FIRST_DAY_OF_WEEK)
-        )
-
-    # ------------------------------------------------------------------
     # Popup
     # ------------------------------------------------------------------
-
     def open_calendar(self):
-        """Open the calendar popup dialog."""
-        if self.calendar_popup and self.calendar_popup.winfo_exists():
+        """Open the calendar popup, or lift the one already open."""
+        if self.calendar_popup is not None and self.calendar_popup.winfo_exists():
             self.calendar_popup.lift()
             return
 
-        current = _parse_date(self.get_date()) or date.today()
-        self._visible_year, self._visible_month = current.year, current.month
+        self.calendar_popup = MonthCalendarPopup(
+            self,
+            initial_date=self.get_date(),
+            on_pick=self.set_date,
+            settings=self._settings,
+            on_close=self._forget_popup,
+        )
 
-        self.calendar_popup = ctk.CTkToplevel(self)
-        self.calendar_popup.title("Select Date")
-        self.calendar_popup.geometry("320x340")
-        self.calendar_popup.resizable(False, False)
+    def _forget_popup(self):
+        """Drop the reference when the popup goes down, however it went."""
+        self.calendar_popup = None
 
-        # Make it modal
-        self.calendar_popup.transient(self.winfo_toplevel())
-        self.calendar_popup.grab_set()
+    def close_calendar(self):
+        """Close the popup if it is open."""
+        if self.calendar_popup is not None and self.calendar_popup.winfo_exists():
+            self.calendar_popup.destroy()
+        self.calendar_popup = None
 
-        # Position near the button
-        self.update_idletasks()
-        x = self.winfo_rootx()
-        y = self.winfo_rooty() + self.winfo_height()
-        self.calendar_popup.geometry(f"+{x}+{y}")
+    # ------------------------------------------------------------------
+    # Navigation and selection — the popup's, reached through the button
+    # ------------------------------------------------------------------
+    #
+    # IDC-M2.1 — these six were the popup's controls when the grid lived in
+    # this class. Their only caller is ``tests/test_date_picker.py``: measured
+    # across ``src/``, no screen touches them, or ``calendar_popup``, or even
+    # ``open_calendar``, which is wired to the widget's own button. That suite
+    # is the extraction's guard (the spec's risk 4) and it was written against
+    # the grid while the grid lived here, so the names stay and the suite stays
+    # unmodified. An earlier version of this comment claimed three screens
+    # called them, which was not true of any of the ten.
+    # Spec:  docs/spec_2026-12-07_inline_date_calendar.md#idc-m2
+    # Tests: tests/test_inline_date_calendar.py, tests/test_date_picker.py
+
+    def _live_popup(self) -> Optional["MonthCalendarPopup"]:
+        if self.calendar_popup is not None and self.calendar_popup.winfo_exists():
+            return self.calendar_popup
+        return None
+
+    def visible_month(self) -> Tuple[Optional[int], Optional[int]]:
+        """The (year, month) currently drawn, or (None, None) with no popup."""
+        popup = self._live_popup()
+        return popup.visible_month() if popup else (None, None)
+
+    def header_labels(self) -> List[str]:
+        """The weekday header names as rendered, left to right."""
+        popup = self._live_popup()
+        return popup.header_labels() if popup else []
+
+    def show_previous_month(self):
+        """Step the view back one month. Does not change the stored date."""
+        popup = self._live_popup()
+        if popup:
+            popup.show_previous_month()
+
+    def show_next_month(self):
+        """Step the view forward one month. Does not change the stored date."""
+        popup = self._live_popup()
+        if popup:
+            popup.show_next_month()
+
+    def select_day(self, day: int):
+        """Choose a day in the visible month, then close the popup."""
+        popup = self._live_popup()
+        if popup:
+            popup.select_day(day)
+
+    def select_today(self):
+        """Choose today, then close the popup."""
+        popup = self._live_popup()
+        if popup:
+            popup.select_today()
+
+
+class MonthCalendarPopup(ctk.CTkToplevel):
+    """A month grid in its own modal window, for anything holding a date.
+
+    Purpose: one calendar, reachable from more than one kind of date field.
+             The grid, its month navigation and its day styling were private
+             to ``DatePickerButton``, which owns the entry it reads and writes,
+             so the Edit Start Date modal could not use them without a second
+             copy of ~130 lines.
+    Spec:    docs/spec_2026-12-07_inline_date_calendar.md#idc-m1
+    Tests:   tests/test_inline_date_calendar.py
+
+    ``on_pick`` is called with the chosen day as ``YYYY-MM-DD`` and the window
+    then closes. It does **not** decide what picking means: a caller that saves
+    on pick and one that only fills a field both pass a callback, and the
+    difference stays with the caller (decision D3).
+
+    The window grabs the pointer, and ``destroy`` hands the grab back to
+    whatever held it — a nested popup inside an already-modal dialog otherwise
+    leaves that dialog non-modal, because Tk releases the grab outright when
+    the grabbing window is destroyed (IDC-M3.5). It is ``destroy``'s property
+    and not the window's: a raise part way through building this window, after
+    ``grab_set`` and before the caller holds a reference to it, leaves an
+    orphan holding the grab. That shape predates the extraction and is not
+    guarded here.
+    """
+
+    POPUP_WIDTH_PX = 320
+    POPUP_HEIGHT_PX = 340
+
+    def __init__(self, parent, initial_date=None,
+                 on_pick: Optional[Callable[[str], None]] = None,
+                 settings=None,
+                 on_close: Optional[Callable[[], None]] = None,
+                 selected_provider: Optional[Callable[[], Any]] = None,
+                 anchor_widget=None,
+                 title: str = "Select Date"):
+        super().__init__(parent)
+
+        self._on_pick = on_pick
+        self._on_close = on_close
+        self._settings = settings
+        # F6 (cold pass) -- the grid used to recompute the highlighted day from
+        # the entry on every render, so a date written to the field while the
+        # calendar was open moved the highlight. Snapshotting it at
+        # construction quietly dropped that. The provider restores it; without
+        # one the snapshot stands.
+        self._selected_provider = selected_provider
+        self._selected = coerce_date(initial_date)
+        opens_on = self._selected or date.today()
+        self._visible_year, self._visible_month = opens_on.year, opens_on.month
+        self._header_labels: List[str] = []
+        self._closing = False
+
+        # Whoever is modal right now gets the grab back when this closes.
+        self._grab_returns_to = None
+        try:
+            self._grab_returns_to = parent.grab_current()
+        except Exception:
+            # grab_current needs a live interpreter; absent one there is no
+            # grab to return and no reason to fail building a calendar.
+            self._grab_returns_to = None
+
+        self.title(title)
+        self.geometry(f"{self.POPUP_WIDTH_PX}x{self.POPUP_HEIGHT_PX}")
+        self.resizable(False, False)
+
+        # The window the popup belongs to, which is the dialog when opened from
+        # one -- not the app root, or the calendar can draw behind the dialog
+        # that opened it.
+        self.transient(parent.winfo_toplevel())
+        self.grab_set()
+
+        # Position below the control that opened it. ``anchor_widget`` matters
+        # on the modal, where ``parent`` is a 640x175 window: anchoring to that
+        # put the calendar at the window's left edge and 175px below it,
+        # nowhere near the button clicked (F15, cold pass). No screen-bounds
+        # check, which is the behaviour this moved from and is filed as an
+        # adjacent issue in the spec rather than changed here.
+        #: The control the window positioned itself under. Recorded because a
+        #: withdrawn window's ``winfo_x`` does not report the position Tk was
+        #: asked for, so this is what a test can hold on to (P5/P10).
+        self.anchor_widget = anchor_widget if anchor_widget is not None else parent
+        anchor = self.anchor_widget
+        anchor.update_idletasks()
+        self.geometry(
+            f"+{anchor.winfo_rootx()}+{anchor.winfo_rooty() + anchor.winfo_height()}")
 
         palette = semantic_colors()
 
-        # Month navigation header
-        header = ctk.CTkFrame(self.calendar_popup, fg_color="transparent")
+        header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=10, pady=(10, 4))
         header.grid_columnconfigure(1, weight=1)
 
@@ -231,32 +374,86 @@ class DatePickerButton(ctk.CTkFrame):
             **button_style("ghost"),
         ).grid(row=0, column=2, sticky="e")
 
-        # Month grid
-        self._grid_frame = ctk.CTkFrame(self.calendar_popup, fg_color="transparent")
+        self._grid_frame = ctk.CTkFrame(self, fg_color="transparent")
         self._grid_frame.pack(fill="both", expand=True, padx=10, pady=4)
         for col in range(7):
             self._grid_frame.grid_columnconfigure(col, weight=1, uniform="picker-cal")
 
-        # Action buttons
-        btn_frame = ctk.CTkFrame(self.calendar_popup, fg_color="transparent")
+        btn_frame = ctk.CTkFrame(self, fg_color="transparent")
         btn_frame.pack(fill="x", padx=10, pady=(0, 10))
 
         ctk.CTkButton(
             btn_frame, text="Today", command=self.select_today, width=80,
         ).pack(side="left", padx=5)
         ctk.CTkButton(
-            btn_frame, text="Cancel", command=self.close_calendar, width=80,
+            btn_frame, text="Cancel", command=self.destroy, width=80,
             **button_style("secondary"),
         ).pack(side="right", padx=5)
 
-        self.calendar_popup.protocol("WM_DELETE_WINDOW", self.close_calendar)
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
         self._render_month()
 
-    def close_calendar(self):
-        """Close the popup if it is open."""
-        if self.calendar_popup and self.calendar_popup.winfo_exists():
-            self.calendar_popup.destroy()
-        self.calendar_popup = None
+    # ------------------------------------------------------------------
+    # Teardown
+    # ------------------------------------------------------------------
+
+    def destroy(self):
+        """Hand the grab back, tell the opener, then go down.
+
+        Overridden rather than wired to Cancel and ``WM_DELETE_WINDOW`` only,
+        because a caller is free to destroy the window directly -- and the
+        existing picker tests do exactly that. A grab restored on two of three
+        exits is the shape of P5.
+        """
+        if not self._closing:
+            self._closing = True
+            try:
+                if self._on_close:
+                    self._on_close()
+            except Exception:
+                # F7 (cold pass): this was the one statement in the block
+                # outside a ``try``, and ``_closing`` is already set -- so a
+                # raise here skipped the hand-back below and the retry a second
+                # ``destroy`` would have been, leaving the opener non-modal for
+                # good. ``on_close`` is a constructor argument, so what it does
+                # is not this class's to assume.
+                logger.exception("[date_picker] a calendar's on_close raised")
+            owner = self._grab_returns_to
+            if owner is not None:
+                try:
+                    if owner.winfo_exists():
+                        owner.grab_set()
+                except Exception:
+                    # Teardown of the whole app reaches here; a window that is
+                    # already gone cannot be made modal and need not be.
+                    pass
+        super().destroy()
+
+    # ------------------------------------------------------------------
+    # Rendering
+    # ------------------------------------------------------------------
+
+    def _first_day_of_week(self) -> int:
+        """Resolve first-day-of-week from injected settings, else from disk.
+
+        The ``normalize_first_day_of_week`` call here is this method's return
+        type and nothing more: both consumers of the value --
+        ``weekday_headers`` and ``month_grid`` -- normalise again on the way
+        in, so dropping it leaves every test green (mutation N6). The
+        corrupt-settings fallback IDC-M1.3 asserts is theirs, and
+        ``test_date_picker.py::test_rm2b2_month_grid_tolerates_a_bad_first_day_setting``
+        asserts it where it lives.
+        """
+        if self._settings is None:
+            try:
+                from ..app_settings import AppSettings
+                self._settings = AppSettings.load()
+            except Exception:
+                # Settings are a preference, not a precondition for picking a date.
+                return DEFAULT_FIRST_DAY_OF_WEEK
+        return normalize_first_day_of_week(
+            getattr(self._settings, "first_day_of_week", DEFAULT_FIRST_DAY_OF_WEEK)
+        )
 
     def _render_month(self):
         """Redraw the weekday headers and day buttons for the visible month."""
@@ -281,8 +478,9 @@ class DatePickerButton(ctk.CTkFrame):
                 text_color=palette["muted_text"],
             ).grid(row=0, column=col, sticky="ew", padx=1, pady=(0, 2))
 
-        selected = _parse_date(self.get_date())
         today = date.today()
+        if self._selected_provider is not None:
+            self._selected = coerce_date(self._selected_provider())
         weeks = month_grid(self._visible_year, self._visible_month, first_day)
 
         for row, week in enumerate(weeks, start=1):
@@ -290,7 +488,7 @@ class DatePickerButton(ctk.CTkFrame):
                 if day == 0:
                     continue
                 this_day = date(self._visible_year, self._visible_month, day)
-                if selected is not None and this_day == selected:
+                if self._selected is not None and this_day == self._selected:
                     style = {}                      # theme's primary button
                 elif this_day == today:
                     style = button_style("secondary")
@@ -309,8 +507,13 @@ class DatePickerButton(ctk.CTkFrame):
     # Navigation and selection
     # ------------------------------------------------------------------
 
-    def visible_month(self) -> Tuple[Optional[int], Optional[int]]:
-        """The (year, month) currently drawn in the popup."""
+    def visible_month(self) -> Tuple[int, int]:
+        """The (year, month) currently drawn.
+
+        Always a pair of ints: both are set in ``__init__`` and never cleared.
+        ``DatePickerButton.visible_month`` is the one that can answer
+        ``(None, None)``, when no popup is open.
+        """
         return (self._visible_year, self._visible_month)
 
     def header_labels(self) -> List[str]:
@@ -318,29 +521,28 @@ class DatePickerButton(ctk.CTkFrame):
         return list(self._header_labels)
 
     def show_previous_month(self):
-        """Step the view back one month. Does not change the stored date."""
-        if self._visible_year is None:
-            return
+        """Step the view back one month. Does not change the chosen date."""
         year, month = self._visible_year, self._visible_month
-        self._visible_year, self._visible_month = (year - 1, 12) if month == 1 else (year, month - 1)
+        self._visible_year, self._visible_month = (
+            (year - 1, 12) if month == 1 else (year, month - 1))
         self._render_month()
 
     def show_next_month(self):
-        """Step the view forward one month. Does not change the stored date."""
-        if self._visible_year is None:
-            return
+        """Step the view forward one month. Does not change the chosen date."""
         year, month = self._visible_year, self._visible_month
-        self._visible_year, self._visible_month = (year + 1, 1) if month == 12 else (year, month + 1)
+        self._visible_year, self._visible_month = (
+            (year + 1, 1) if month == 12 else (year, month + 1))
         self._render_month()
 
+    def _pick(self, chosen: date):
+        if self._on_pick:
+            self._on_pick(chosen.strftime(DATE_FORMAT))
+        self.destroy()
+
     def select_day(self, day: int):
-        """Choose a day in the visible month, then close the popup."""
-        if self._visible_year is None:
-            return
-        self.set_date(date(self._visible_year, self._visible_month, day).strftime(DATE_FORMAT))
-        self.close_calendar()
+        """Choose a day in the visible month, then close."""
+        self._pick(date(self._visible_year, self._visible_month, day))
 
     def select_today(self):
-        """Choose today, then close the popup."""
-        self.set_date(date.today().strftime(DATE_FORMAT))
-        self.close_calendar()
+        """Choose today, then close."""
+        self._pick(date.today())
