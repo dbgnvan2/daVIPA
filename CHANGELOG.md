@@ -24,6 +24,11 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   instead of snapping to its week start, which is what every other path does.
   It snaps now, and the reschedule history records where it actually landed
   rather than what was asked for (`WAS-M3`).
+- **A refusal now names the right plan element.** Tactics that share a week
+  move together, so the move can be blocked by a tactic in somebody else's
+  Annual Plan Element. The message said "this Annual Plan Element" either way,
+  which sent you to check a week that was free. There are two messages now
+  (`WAS-M2.9`).
 
 ### Fixed — closing a dialog no longer destroys what it was editing (2026-12-05)
 

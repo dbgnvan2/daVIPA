@@ -2776,6 +2776,11 @@ Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. Opened as `ESD-A2` in
 | **WAS-M2.3** | a sibling's own collision refuses the whole save, leaving nothing half-written | done | one `UPDATE` for all siblings; the handler's re-sync puts the week action back | `WAS::test_wasm23_a_sibling_collision_rolls_the_save_back` |
 | **WAS-M2.4** | `reschedule_item`'s documented contract now holds for a linked item too | done | the week branch is deleted; a week item takes the ordinary path | `WAS::test_wasm24_the_linked_item_honours_the_documented_contract` |
 | **WAS-M2.5** | a save that fails part way leaves the `week_actions` row where it was, on the `refile=False` path too | done | `db_manager.py::update_action_item` wraps both branches in one `transaction()` | `WAS::test_wasm25_a_save_that_fails_part_way_leaves_the_week_action_alone` |
+| **WAS-M2.6** | a save that changed no date does not revert a deliberate Week Action editor edit — the *move* propagates, not the disagreement | done | `_sync_week_action_range` takes `previous_dates` and returns unless this save moved the item | `WAS::test_wasf4_a_title_only_save_does_not_revert_a_week_action_edit` |
+| **WAS-M2.7** | clearing a week item's dates touches no `week_actions` row and is not reported as an occupied week | done | `_sync_week_action_range`, the empty-dates guard | `WAS::test_wasf5_clearing_the_dates_is_not_reported_as_an_occupied_week` |
+| **WAS-M2.8** | when the recovery re-sync fails too, the refusal is reported rather than raised | done | `_handle_week_collision`, the re-sync's own `except` | `WAS::test_wasf6_a_sibling_that_cannot_move_back_is_reported_not_raised` |
+| **WAS-M2.9** | a clash in another plan element is not blamed on the user's own | done | `screens/week_collision_notice.py::describe_week_collision`, the `source` branch | `WAS::test_wasf5_the_notice_names_the_right_plan_element` |
+| **WAS-M2.10** | an `IntegrityError` naming another constraint comes back out instead of becoming "that week is taken" | done | `db_manager.py::WEEK_UNIQUE_CONSTRAINT`, checked in `_handle_week_collision` | `WAS::test_wasf5_another_constraint_is_not_dressed_up_as_an_occupied_week` |
 | **WAS-M3.1** | a linked week item rescheduled to a Wednesday snaps to its week start | done | the deleted branch skipped `_normalize_week_item_dates`; the ordinary path does not | `WAS::test_wasm31_a_linked_week_item_snaps_like_any_other` |
 | **WAS-M3.2** | `week_actions` receives the snapped dates, never the raw request | done | the sync runs after the item's own row is written, so it reads the snapped dates off `item` | `WAS::test_wasm32_the_week_action_takes_the_snapped_dates` |
 | **WAS-M3.3** | `reschedule_history` records the snapped dates for a linked item | done | `db_manager.py::reschedule_item` re-reads the saved item before `_record_reschedule` | `WAS::test_wasm33_history_records_where_a_linked_item_landed` |
@@ -2785,6 +2790,22 @@ Spec: `docs/spec_2026-12-07_week_action_date_sync.md`. Opened as `ESD-A2` in
 | **WAS-M4.3** | the "hook lives at one layer" assertions still pass unchanged | done | — | `tests/test_weekly_tactic_surfaces.py` (whole file, unchanged) |
 | **WAS-M4.4** | the records | done | this section, `CHANGELOG.md`, the spec's Status section, `BACKLOG.md` → `docs/unused-docs/backlog_archive_2026-12-07.md` | `tools/agents/check_docs_sync.py`; no test (no guard reads prose) |
 | **WAS-H1** | the VPS planning screens show the tactic in its new week after an editor Save | **not done** | — | no automated test is possible: every window in this suite is withdrawn, so a redraw of the Vision Planning Hub and the Set Wk Tactic label cannot be measured. The user's manual walk, in the spec's last section |
+
+WAS-M2.6 to WAS-M2.10 were not in the approved plan either. They are the cold
+pass's findings on this batch, fixed inside it: four defects the first round of
+work introduced, each reproduced against a temp database before it was
+believed, and each now carrying a mutation that reddens the test that names it.
+WAS-F4 is the worst of them — syncing whenever the `week_actions` row merely
+differed from the item meant a save that changed only a title reverted the
+user's own edit in the Week Action editor and reported it as a clean `True`.
+The Week Action editor and the startup normaliser (`backfill_action_item_segments`,
+which re-snaps every week item to the current `first_day_of_week` and leaves
+`week_actions` alone) are both live producers of that disagreement, so it was
+not hypothetical. WAS-F7 is the related test defect: `WAS-M1.3`'s original body
+could not fail for the `item_type` half of the sync's guard, and that half is
+load-bearing, because every item
+`vps_manager_planning.auto_create_action_items_from_steps` creates is an
+ordinary item carrying a `week_action_id`.
 
 WAS-M2.5 was not in the approved plan. The plan's step 3 decided to wrap every
 caller's save in one transaction, not only the re-filing branch; the mutation

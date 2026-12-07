@@ -111,6 +111,11 @@ so the fixtures get a helper for that (`WAS-M4.1`).
 | WAS-M2.3 | A sibling's own collision refuses the whole save the same way, leaving nothing half-written | `::test_wasm23_a_sibling_collision_rolls_the_save_back` |
 | WAS-M2.4 | `reschedule_item`'s docstring promise now holds on both branches — the two existing tests in `test_weekly_tactic_schema.py` still pass, and the same assertions hold for a *linked* item | `::test_wasm24_the_linked_item_honours_the_documented_contract` |
 | WAS-M2.5 | A save that fails part way through the sync leaves the `week_actions` row where it was, on the `refile=False` path too | `::test_wasm25_a_save_that_fails_part_way_leaves_the_week_action_alone` |
+| WAS-M2.6 | A save that changed no date does not revert a deliberate Week Action editor edit | `::test_wasf4_a_title_only_save_does_not_revert_a_week_action_edit` |
+| WAS-M2.7 | Clearing a week item's dates touches no `week_actions` row and is not reported as an occupied week | `::test_wasf5_clearing_the_dates_is_not_reported_as_an_occupied_week` |
+| WAS-M2.8 | When the recovery re-sync fails too, the refusal is reported rather than raised | `::test_wasf6_a_sibling_that_cannot_move_back_is_reported_not_raised` |
+| WAS-M2.9 | A clash in another plan element is not blamed on the user's own | `::test_wasf5_the_notice_names_the_right_plan_element` |
+| WAS-M2.10 | An `IntegrityError` naming another constraint comes back out instead of becoming "that week is taken" | `::test_wasf5_another_constraint_is_not_dressed_up_as_an_occupied_week` |
 
 ### WAS-M3 — one set of dates, snapped
 
@@ -137,6 +142,61 @@ so the fixtures get a helper for that (`WAS-M4.1`).
   which is what those screens query, but that the Vision Planning Hub and the
   Set Wk Tactic label actually redraw is a screen behaviour behind a real
   window. **Your manual walk**, below.
+
+### The cold pass's findings, fixed inside the batch
+
+The cold `learning-qa` pass over the committed diff returned five findings,
+two high. Four were behavioural; all four were reproduced against a temp
+database before anything was changed, and the reproduction is what settled
+them — none was taken on the report alone.
+
+- **WAS-F4 (high).** The sync fired whenever the `week_actions` row *differed*
+  from the item, not when the save had *moved* it. So a save that changed only
+  a title reverted a deliberate edit in the Week Action editor and reported it
+  as a clean `True`. Two live producers of that disagreement:
+  `VPSManager.update_week_action`, which the Week Action editor calls with both
+  dates on every Save and which touches no week item, and
+  `backfill_action_item_segments`, which re-snaps every week item to the
+  current `first_day_of_week` on launch and leaves `week_actions` alone. Fixed
+  by passing the previous dates in: the move propagates, the disagreement does
+  not, and a create propagates nothing — a new tactic joins the week it is
+  filed under rather than moving it. WAS-M2.6.
+- **WAS-F5 (medium, three faces).** Widening the save's `try` to take in the
+  `week_actions` write meant any `IntegrityError` on a week item was reported
+  as "that week is taken". Reachable: clearing Start in the Item Editor sends
+  `None`, no validator requires a start date, and `week_actions.week_start_date`
+  is `NOT NULL` — the notice then read "…instead of moving to None". The same
+  sentence was also given when the refusal came from a sibling in a *different*
+  plan element, sending the user to check their own, where the week was free.
+  Fixed three ways: the sync skips an item with no dates, the handler matches on
+  the week index by name (`WEEK_UNIQUE_CONSTRAINT`) and re-raises anything else,
+  and `describe_week_collision` has a second sentence for a sibling clash.
+  WAS-M2.7, WAS-M2.9, WAS-M2.10.
+- **WAS-F6 (high).** When the siblings already disagreed with their week
+  action, the handler's recovery re-sync failed too and raised out through the
+  transaction with `last_week_collision` still `None`. The rollback kept the
+  database consistent, but every surface said nothing, and the drag loop in
+  `screens/drag_schedule.py` has no `try` around its `reschedule_item` call, so
+  the remaining dragged items were abandoned and the refresh skipped (P2/P6).
+  Fixed by catching it and reporting it as a sibling refusal. WAS-M2.8.
+- **WAS-F7 (medium, a test defect).** `WAS-M1.3` claimed to cover "an ordinary
+  item and a week item with no `week_action_id`", and saved no ordinary item.
+  Deleting the `item_type` half of the sync's guard left it green — and that
+  half is load-bearing, because every item
+  `auto_create_action_items_from_steps` creates is an ordinary item carrying a
+  `week_action_id`; without the guard, rescheduling such a step collapsed the
+  whole week onto that step's single day. The test now moves such an item and
+  asserts the week action and the tactic are untouched. The move matters: a
+  title-only save returns at the changed-dates gate before the guard is
+  reached, which is why the first attempt at this test was still green under
+  the mutation.
+
+The fifth finding was prose: `_sync_week_action_range`'s docstring called
+itself "the single place this write happens", which is not true —
+`vps_manager_planning.update_week_action` is the other writer, and the AST
+guard structurally cannot see it, because its `SET` clause is built with an
+f-string. The docstring now says "the only place an *item save* writes this"
+and names the other writer.
 
 ### Added during the build, not in the approved plan
 
@@ -173,7 +233,19 @@ Commits: src, then tests, then docs, separately.
    `week_start_date + 6`.** Both paths write the item's `due_date`, which the
    snapper sets to the week end — but nothing enforces it, and a direct
    `week_actions` write (the VPS editors) could store any pair. Out of scope.
-3. **The startup normaliser silently moves stray week items.** WAS-F3 let
+   The cold pass sharpened this one: the Week Action editor can move a week
+   action's *week* and leave every one of its items behind, which is the state
+   WAS-F4 then propagated the wrong way. Nothing reconciles it; the batch only
+   stops making it worse.
+3. **A moved sibling gets no `reschedule_history` row.** The sync moves the
+   other week items on the same week action, and `_record_reschedule`'s
+   docstring makes a history row the standard for a date change — but only the
+   item the user edited gets one. The sibling count is logged
+   (`[weekly_tactic] … sibling week item(s) … moved with it`), so it is not
+   silent (P2), and that log line is asserted by no test. Raised by the cold
+   pass; out of scope here, one hop.
+
+4. **The startup normaliser silently moves stray week items.** WAS-F3 let
    mid-week week items be stored; the normaliser then moves them on a later
    launch with no record. Once WAS-F3 is fixed the app stops producing that
    state, but old databases still hold it. Out of scope — a migration

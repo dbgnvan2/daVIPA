@@ -1151,7 +1151,9 @@ APE Week Assignment behavior:
   any tactic for another Annual Plan Element sharing that week. The date snaps to
   the Monday of the week you pick, so a mid-week date is read as "that week". If
   the Annual Plan Element already has a tactic in the week you are moving to, the
-  move is refused and nothing changes. Why: Until 2026-12-07 the Item Editor's
+  move is refused and nothing changes — and so is a move blocked by a tactic in
+  somebody *else's* plan element that shares the week, which the message names
+  as such. Why: Until 2026-12-07 the Item Editor's
   Save moved the tactic's own dates but not the week it was filed under, so the
   planning screens went on showing the week it had left; a list row's Start edit
   moved the week but stored mid-week dates and failed halfway on a week that was
