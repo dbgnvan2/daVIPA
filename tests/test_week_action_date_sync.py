@@ -1,0 +1,407 @@
+"""One way to move a Weekly Tactic's week (WAS).
+
+Purpose: a week item that carries a ``week_action_id`` had two writers that
+         disagreed. ``reschedule_item`` held a raw-SQL branch for it;
+         ``update_action_item`` -- what the Item Editor's Save calls -- never
+         touched ``week_actions`` at all. The branch is gone now and both
+         surfaces reach one helper.
+Spec:    docs/spec_2026-12-07_week_action_date_sync.md
+Tests:   this file
+
+Every test here needs a week item *with* a ``week_action_id``. That is the
+shape no test had, which is how four defects lived in that branch: every
+existing week-item fixture leaves the column unset, so every existing test
+took the other path and the branch was never executed by the suite.
+
+No Tk: this file is all database.
+"""
+
+import ast
+import sqlite3
+import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+for _entry in (str(_ROOT), str(_ROOT / "src")):
+    if _entry not in sys.path:
+        sys.path.insert(0, _entry)
+
+import pytest  # noqa: E402
+
+from getmoredone.models import Contact  # noqa: E402
+
+from tests.weekly_tactic_fixtures import (  # noqa: E402
+    make_linked_week_item,
+    make_vps,
+    make_week_item,
+    seed_ape,
+    seed_second_ape,
+)
+
+# Mondays and their Sundays, so nothing here depends on the snapper to be legal.
+W1S, W1E = "2026-01-19", "2026-01-25"
+W2S, W2E = "2026-01-26", "2026-02-01"
+W3S, W3E = "2026-02-09", "2026-02-15"
+
+
+@pytest.fixture
+def vps(tmp_path):
+    manager = make_vps(tmp_path, "week_action_sync.db")
+    try:
+        yield manager
+    finally:
+        manager.close()
+
+
+def _week_action_range(db, week_action_id):
+    row = db.db.conn.execute(
+        "SELECT week_start_date, week_end_date FROM week_actions WHERE id = ?",
+        (week_action_id,),
+    ).fetchone()
+    return (row["week_start_date"], row["week_end_date"]) if row else None
+
+
+def _dates(db, item_id):
+    item = db.get_action_item(item_id)
+    return (item.start_date, item.due_date)
+
+
+def _updated_at(db, week_action_id):
+    return db.db.conn.execute(
+        "SELECT updated_at FROM week_actions WHERE id = ?", (week_action_id,)
+    ).fetchone()["updated_at"]
+
+
+def _save_dates(db, item_id, start, due):
+    """Move an item's dates the way the Item Editor's Save does."""
+    item = db.get_action_item(item_id)
+    item.start_date, item.due_date = start, due
+    return db.update_action_item(item)
+
+
+# ------------------------------------------------------------- WAS-M1 ------
+
+
+def test_wasm11_the_editors_save_moves_the_week_action(vps):
+    """WAS-M1.1 — ESD-A2 itself: the editor's Save must move the week.
+
+    Measured before the fix: the item moved to W2 and the ``week_actions`` row
+    stayed on W1. The VPS planning screens query ``week_start_date``, so the
+    tactic kept showing in the week it had left.
+    """
+    db = vps.db_manager
+    item = make_linked_week_item(vps, seed_ape(vps), start=W1S, due=W1E)
+
+    assert _save_dates(db, item.id, W2S, W2E) is True
+
+    assert _week_action_range(db, item.week_action_id) == (W2S, W2E), (
+        "the item moved and its week action did not: the planning screens read "
+        "week_actions.week_start_date, so the tactic still shows in the old week"
+    )
+
+
+def test_wasm12_the_siblings_move_too(vps):
+    """WAS-M1.2 — the other week items on that week action move with it.
+
+    They have to be on different APEs: the unique index is
+    ``(annual_plan_element_id, start_date)`` for week rows, so one APE cannot
+    hold two week items in one week.
+    """
+    db = vps.db_manager
+    first = make_linked_week_item(vps, seed_ape(vps), start=W1S, due=W1E,
+                                 title="First")
+    second = make_linked_week_item(vps, seed_second_ape(vps), start=W1S, due=W1E,
+                                   title="Second",
+                                   week_action_id=first.week_action_id)
+
+    assert _save_dates(db, first.id, W2S, W2E) is True
+
+    assert _dates(db, second.id) == (W2S, W2E), (
+        "a sibling week item was left in the old week, so two items on one "
+        "week action now disagree about which week it is")
+
+
+def test_wasm13_an_unlinked_item_syncs_nothing(vps):
+    """WAS-M1.3 — the sync is for linked week items and nothing else.
+
+    Both negatives in one test because they share the only observable: that no
+    ``week_actions`` row changed. An ordinary item and a week item with no
+    ``week_action_id`` must both leave the table alone.
+    """
+    db = vps.db_manager
+    ape = seed_ape(vps)
+    linked = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Linked")
+    before = _week_action_range(db, linked.week_action_id)
+
+    bare = make_week_item(vps, seed_second_ape(vps), start=W1S, due=W1E,
+                          title="Bare")
+    assert bare.week_action_id is None, "fixture no longer builds an unlinked item"
+    assert _save_dates(db, bare.id, W2S, W2E) is True
+
+    assert _week_action_range(db, linked.week_action_id) == before, (
+        "a week item with no week_action_id moved somebody else's week action")
+
+
+def test_wasm14_an_unchanged_week_is_left_alone(vps):
+    """WAS-M1.4 — a save that does not move the week must not rewrite the row.
+
+    Otherwise every Save on a Weekly Tactic churns ``week_actions.updated_at``,
+    which is the column anything watching for real edits would read.
+    """
+    db = vps.db_manager
+    item = make_linked_week_item(vps, seed_ape(vps), start=W1S, due=W1E)
+    before = _updated_at(db, item.week_action_id)
+
+    saved = db.get_action_item(item.id)
+    saved.title = "Renamed, same week"
+    assert db.update_action_item(saved) is True
+
+    assert _updated_at(db, item.week_action_id) == before, (
+        "a save that left the dates alone still rewrote the week action")
+
+
+# ------------------------------------------------------------- WAS-M2 ------
+
+
+def test_wasm21_a_taken_week_is_refused_not_raised(vps):
+    """WAS-M2.1 — a collision is a False, not an exception.
+
+    Measured before the fix: ``sqlite3.IntegrityError`` straight out of
+    ``reschedule_item``, uncaught, from an ordinary gesture. The function's
+    docstring promised this False all along — it was true only on the branch
+    the old tests happened to take, because none of them set a week_action_id.
+    """
+    db = vps.db_manager
+    ape = seed_ape(vps)
+    make_week_item(vps, ape, start=W3S, due=W3E, title="Occupant")
+    mover = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Mover")
+
+    try:
+        moved = db.reschedule_item(mover.id, W3S, W3E, reason="test")
+    except sqlite3.IntegrityError as exc:  # pragma: no cover - the old behaviour
+        pytest.fail(f"a taken week raised instead of refusing: {exc}")
+
+    assert moved is False, "the caller was not told the week did not move"
+    assert db.last_week_collision is not None, (
+        "last_week_collision must say which week refused the move")
+
+
+def test_wasm22_a_refused_move_writes_nothing(vps):
+    """WAS-M2.2 — the partial write is gone.
+
+    This is the worst of the four. Measured before the fix: the
+    ``week_actions`` row had moved to the target week while every item stayed
+    behind, and nothing rolled it back — so the week action named a week none
+    of its items occupied, with no error the user could see.
+    """
+    db = vps.db_manager
+    ape = seed_ape(vps)
+    make_week_item(vps, ape, start=W3S, due=W3E, title="Occupant")
+    mover = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Mover")
+
+    try:
+        db.reschedule_item(mover.id, W3S, W3E, reason="test")
+    except sqlite3.IntegrityError:  # pragma: no cover - the old behaviour
+        pass  # WAS-M2.1 owns the raising; this test owns what was left behind
+
+    assert _week_action_range(db, mover.week_action_id) == (W1S, W1E), (
+        "the week action moved while its items did not: it now names a week "
+        "with nothing in it")
+    assert _dates(db, mover.id) == (W1S, W1E), "the item moved into a taken week"
+
+
+def test_wasm23_a_sibling_collision_rolls_the_save_back(vps):
+    """WAS-M2.3 — a sibling's own collision refuses the whole save.
+
+    The mover's week is free; the sibling's target week is not. Moving the
+    week action means moving the sibling too, so the save has to fail as one
+    unit rather than leave the two items in different weeks.
+    """
+    db = vps.db_manager
+    ape_one, ape_two = seed_ape(vps), seed_second_ape(vps)
+    first = make_linked_week_item(vps, ape_one, start=W1S, due=W1E, title="First")
+    make_linked_week_item(vps, ape_two, start=W1S, due=W1E, title="Second",
+                          week_action_id=first.week_action_id)
+    # Only ape_two is blocked at W2, so the mover itself can legally move.
+    make_week_item(vps, ape_two, start=W2S, due=W2E, title="Blocker")
+
+    moved = db.reschedule_item(first.id, W2S, W2E, reason="test")
+
+    assert moved is False, "a sibling could not move and the caller was told True"
+    assert _dates(db, first.id) == (W1S, W1E), "the mover moved without its sibling"
+    assert _week_action_range(db, first.week_action_id) == (W1S, W1E), (
+        "the week action moved while a sibling could not follow it")
+
+
+def test_wasm24_the_linked_item_honours_the_documented_contract(vps):
+    """WAS-M2.4 — the two existing assertions, now for a *linked* item.
+
+    ``test_weekly_tactic_schema.py::test_wt_m1c5_reschedule_reports_a_refused_move``
+    asserts this for a week item with no week_action_id and has always passed.
+    The same claims are made here for the shape that used to take the other
+    branch, because that is the whole of why the defects were invisible.
+    """
+    db = vps.db_manager
+    ape = seed_ape(vps)
+    make_week_item(vps, ape, start="2026-02-16", due="2026-02-22", title="Earlier")
+    mover = make_linked_week_item(vps, ape, start="2026-02-23", due="2026-03-01",
+                                 title="Later")
+
+    moved = db.reschedule_item(mover.id, "2026-02-18", "2026-02-20", reason="test")
+
+    assert moved is False
+    assert db.last_week_collision is not None
+    assert _dates(db, mover.id) == ("2026-02-23", "2026-03-01")
+
+    row = db.db.conn.execute(
+        "SELECT to_start FROM reschedule_history WHERE item_id = ? "
+        "ORDER BY created_at DESC LIMIT 1", (mover.id,)).fetchone()
+    assert row["to_start"] == "2026-02-23", (
+        "history recorded a move that was refused")
+
+
+def test_wasm25_a_save_that_fails_part_way_leaves_the_week_action_alone(vps):
+    """WAS-M2.5 — the save's three writes land together or not at all.
+
+    Added during the build, not in the approved plan: the mutation check found
+    that reverting ``update_action_item`` to its old per-branch transaction
+    (one around the re-filing branch only) left all 13 tests green, so the
+    decision to wrap *every* caller had nothing asserting it. The Google
+    Calendar importer is that other caller -- it saves with ``refile=False``.
+
+    Without the wrapper the two UPDATEs sit in SQLite's implicit transaction
+    after the failure, uncommitted but not rolled back, and the next commit
+    from anywhere flushes them. The unrelated write below is that next commit.
+    """
+    db = vps.db_manager
+    ape = seed_ape(vps)
+    item = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Importer item")
+
+    real_sync = type(db)._sync_week_action_range
+
+    def fail_after_the_week_action_moves(self, target):
+        self.db.conn.execute(
+            "UPDATE week_actions SET week_start_date = ?, week_end_date = ? WHERE id = ?",
+            (W2S, W2E, target.week_action_id),
+        )
+        raise RuntimeError("the sibling write failed")
+
+    item.start_date, item.due_date = W2S, W2E
+    type(db)._sync_week_action_range = fail_after_the_week_action_moves
+    try:
+        with pytest.raises(RuntimeError):
+            db.update_action_item(item, refile=False)
+    finally:
+        type(db)._sync_week_action_range = real_sync
+
+    # An unrelated committed write, which is what used to flush the orphans.
+    db.create_contact(Contact(name="Someone Else"))
+
+    assert _week_action_range(db, item.week_action_id) == (W1S, W1E), (
+        "a failed save left the week action in the week it was moving to")
+    assert _dates(db, item.id) == (W1S, W1E), (
+        "a failed save left the item in the week it was moving to")
+
+
+# ------------------------------------------------------------- WAS-M3 ------
+
+
+def test_wasm31_a_linked_week_item_snaps_like_any_other(vps):
+    """WAS-M3.1 — a Wednesday request lands on the week start.
+
+    Measured before the fix: the linked item stored ``2026-03-04..2026-03-06``
+    as its "week", where the unlinked path snaps to the Monday. WT-INV5 says a
+    week item's dates *are* its week; the branch wrote whatever it was handed.
+    """
+    db = vps.db_manager
+    item = make_linked_week_item(vps, seed_ape(vps), start="2026-02-23",
+                                due="2026-03-01")
+
+    assert db.reschedule_item(item.id, "2026-03-04", "2026-03-06",
+                              reason="test") is True
+
+    start, _due = _dates(db, item.id)
+    assert start == "2026-03-02", (
+        f"a linked week item stored {start} as a week start; the unlinked path "
+        "snaps the same request to 2026-03-02")
+
+
+def test_wasm32_the_week_action_takes_the_snapped_dates(vps):
+    """WAS-M3.2 — and the week action gets the snapped pair, not the request."""
+    db = vps.db_manager
+    item = make_linked_week_item(vps, seed_ape(vps), start="2026-02-23",
+                                due="2026-03-01")
+
+    assert db.reschedule_item(item.id, "2026-03-04", "2026-03-06",
+                              reason="test") is True
+
+    assert _week_action_range(db, item.week_action_id) == _dates(db, item.id), (
+        "the week action and its item disagree about which week it is")
+
+
+def test_wasm33_history_records_where_a_linked_item_landed(vps):
+    """WAS-M3.3 — the audit row names the week the item actually holds."""
+    db = vps.db_manager
+    item = make_linked_week_item(vps, seed_ape(vps), start="2026-02-23",
+                                due="2026-03-01")
+
+    assert db.reschedule_item(item.id, "2026-03-04", "2026-03-06",
+                              reason="test") is True
+
+    start, due = _dates(db, item.id)
+    row = db.db.conn.execute(
+        "SELECT from_start, to_start, to_due FROM reschedule_history "
+        "WHERE item_id = ? ORDER BY created_at DESC LIMIT 1", (item.id,)).fetchone()
+    assert row["from_start"] == "2026-02-23"
+    assert (row["to_start"], row["to_due"]) == (start, due), (
+        "history recorded a date the item never held")
+
+
+def test_wasm34_a_none_start_keeps_the_week_actions_own_start(vps):
+    """WAS-M3.4 — a None date means "keep it", not "clear it".
+
+    The deleted branch read the ``week_actions`` row to fill a missing date.
+    That behaviour is carried over deliberately: a caller passing None is not
+    asking for a week item with no week.
+    """
+    db = vps.db_manager
+    item = make_linked_week_item(vps, seed_ape(vps), start=W1S, due=W1E)
+
+    assert db.reschedule_item(item.id, None, None, reason="test") is True
+
+    assert _dates(db, item.id) == (W1S, W1E), (
+        "a None reschedule cleared a week item's dates instead of keeping them")
+    assert _week_action_range(db, item.week_action_id) == (W1S, W1E)
+
+
+# ------------------------------------------------------------- WAS-M4 ------
+
+
+def test_wasm42_one_place_writes_a_week_actions_date_range():
+    """WAS-M4.2 — exactly one function writes a week action's date range.
+
+    The defect was a second implementation of this write. An exact count, from
+    the AST, rather than a floor: a floor passes while a third copy appears,
+    which is the thing worth catching.
+
+    Scope is ``db_manager.py``. The VPS editors create and edit week actions
+    directly and are a different surface; this guard is about the item-save
+    paths not growing a second opinion again.
+    """
+    source = (_ROOT / "src" / "getmoredone" / "db_manager.py").read_text()
+    tree = ast.parse(source)
+
+    writers = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        for inner in ast.walk(node):
+            if not isinstance(inner, ast.Constant) or not isinstance(inner.value, str):
+                continue
+            sql = " ".join(inner.value.split()).upper()
+            if "UPDATE WEEK_ACTIONS" in sql and "WEEK_START_DATE" in sql:
+                writers.add(node.name)
+
+    assert writers == {"_sync_week_action_range"}, (
+        f"week_actions date ranges are written from {sorted(writers)}; the "
+        "point of WAS was that exactly one function does this")
