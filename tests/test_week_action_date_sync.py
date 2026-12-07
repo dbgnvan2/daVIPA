@@ -13,22 +13,34 @@ shape no test had, which is how four defects lived in that branch: every
 existing week-item fixture leaves the column unset, so every existing test
 took the other path and the branch was never executed by the suite.
 
-No Tk: this file is all database.
+Almost all database. Two tests reach a screen module -- the collision
+notice's wording, and the Item Editor's save driven through a stub -- so
+the imports touch customtkinter, but nothing here maps a window.
 """
 
 import ast
 import sqlite3
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 _ROOT = Path(__file__).resolve().parents[1]
 for _entry in (str(_ROOT), str(_ROOT / "src")):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
+# Everything below imports through ``src.getmoredone``, the path
+# ``tests/weekly_tactic_fixtures`` uses. Both spellings import, and they build
+# *different* class objects: ``patch.object`` against the other spelling
+# patches a class no fixture ever instantiates, which fails loudly here only
+# because the stand-in was meant to raise. Found by the second cold pass's
+# autospec change.
+
 import pytest  # noqa: E402
 
-from getmoredone.models import ActionItem, Contact  # noqa: E402
+from src.getmoredone.db_manager import DatabaseManager  # noqa: E402
+from src.getmoredone.models import ActionItem, Contact  # noqa: E402
 
 from tests.weekly_tactic_fixtures import (  # noqa: E402
     make_linked_week_item,
@@ -42,6 +54,59 @@ from tests.weekly_tactic_fixtures import (  # noqa: E402
 W1S, W1E = "2026-01-19", "2026-01-25"
 W2S, W2E = "2026-01-26", "2026-02-01"
 W3S, W3E = "2026-02-09", "2026-02-15"
+
+
+
+def _entry(value=""):
+    return SimpleNamespace(get=lambda *a, **k: value)
+
+
+def _editor_stub(manager, item, texts, start, due):
+    """``ItemEditorDialog.save_item`` with the real method, no window.
+
+    The same construction as ``tests/test_item_editor_missing_row.py::_stub``:
+    the collaborators ``save_item`` reads are stand-ins, the methods it calls
+    are the real unbound ones. Kept here rather than imported from that file
+    because a test module is not a library, and this one needs the two date
+    fields filled.
+    """
+    from src.getmoredone.screens.item_editor import ItemEditorDialog
+
+    stub = SimpleNamespace(
+        db_manager=manager, item=item, item_id=item.id,
+        who_var=_entry(item.who or "Self"), selected_contact_id=None,
+        title_entry=_entry(item.title), description_text=_entry(""),
+        next_action_text=_entry(""), deliverable_entry=_entry(""),
+        tracked_after=lambda ms, fn: None,
+        start_date_entry=_entry(start), due_date_entry=_entry(due),
+        is_meeting_var=SimpleNamespace(get=lambda: False),
+        importance_var=_entry(""), urgency_var=_entry(""), size_var=_entry(""),
+        value_var=_entry(""), group_var=_entry(""), category_var=_entry(""),
+        planned_minutes_entry=_entry(""), depth_var=_entry(""),
+        work_block_var=_entry(""), weekly_tactic_start_var=_entry(""),
+        week_action_id=item.week_action_id, pending_weekly_tactic_id=None,
+        segment_description_id=None, _follow_chosen_tactic=False,
+        _project_choice_made=False, _selected_project_id=None,
+        _loaded_project_id=None, _extra_project_links=0,
+        _loaded_extra_project_links=0,
+        NO_PROJECT_TEXT=ItemEditorDialog.NO_PROJECT_TEXT,
+        project_label=SimpleNamespace(configure=lambda **kw: None),
+        notes_frame=SimpleNamespace(winfo_children=lambda: []),
+        error_label=SimpleNamespace(
+            configure=lambda **kw: texts.append(kw.get("text"))),
+        after=lambda *a, **k: None,
+        logger=SimpleNamespace(warning=lambda *a, **k: None,
+                               info=lambda *a, **k: None),
+        title=lambda *a, **k: None, load_notes=lambda: None,
+    )
+    for name in ("build_item_from_form", "apply_new_item_fields",
+                 "validate_item_for_save", "insert_new_item", "_warn",
+                 "extract_factor_value", "_apply_project_link",
+                 "refresh_project_display", "save_item", "sync_text_popouts"):
+        method = getattr(ItemEditorDialog, name)
+        setattr(stub, name, (lambda m: lambda *a, **kw: m(stub, *a, **kw))(method))
+    stub._canonical_weekly_tactic_title = lambda *a: a[0]
+    return stub
 
 
 @pytest.fixture
@@ -124,9 +189,14 @@ def test_wasm12_the_siblings_move_too(vps):
 def test_wasm13_an_unlinked_item_syncs_nothing(vps):
     """WAS-M1.3 — the sync is for linked week items and nothing else.
 
-    Both negatives in one test because they share the only observable: that no
-    ``week_actions`` row changed. An ordinary item and a week item with no
-    ``week_action_id`` must both leave the table alone.
+    Two negatives, and they are not equally testable. **The unlinked week item
+    is unfalsifiable and recorded as such**: with the ``week_action_id`` half of
+    the guard deleted, the sync still changes nothing for it, because SQL
+    ``WHERE id = NULL`` and ``WHERE week_action_id = NULL`` each match no row.
+    That half is defensive and no assertion here can redden for it (the second
+    cold pass's finding; the first version of this docstring claimed both
+    negatives were covered). The ordinary item below is the half that can fail,
+    and it does.
     """
     db = vps.db_manager
     ape = seed_ape(vps)
@@ -301,8 +371,6 @@ def test_wasm25_a_save_that_fails_part_way_leaves_the_week_action_alone(vps):
     ape = seed_ape(vps)
     item = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Importer item")
 
-    real_sync = type(db)._sync_week_action_range
-
     def fail_after_the_week_action_moves(self, target, previous_dates):
         self.db.conn.execute(
             "UPDATE week_actions SET week_start_date = ?, week_end_date = ? WHERE id = ?",
@@ -311,12 +379,13 @@ def test_wasm25_a_save_that_fails_part_way_leaves_the_week_action_alone(vps):
         raise RuntimeError("the sibling write failed")
 
     item.start_date, item.due_date = W2S, W2E
-    type(db)._sync_week_action_range = fail_after_the_week_action_moves
-    try:
+    # autospec, so the stand-in is bound to the real signature: an argument
+    # added to _sync_week_action_range reddens this test instead of being
+    # silently absorbed. It already drifted once during the build.
+    with patch.object(DatabaseManager, "_sync_week_action_range", autospec=True,
+                      side_effect=fail_after_the_week_action_moves):
         with pytest.raises(RuntimeError):
             db.update_action_item(item, refile=False)
-    finally:
-        type(db)._sync_week_action_range = real_sync
 
     # An unrelated committed write, which is what used to flush the orphans.
     db.create_contact(Contact(name="Someone Else"))
@@ -438,24 +507,91 @@ def test_wasf5_another_constraint_is_not_dressed_up_as_an_occupied_week(vps):
     ape = seed_ape(vps)
     item = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Tactic")
 
-    real_sync = type(db)._sync_week_action_range
-
     def raise_another_constraint(self, target, previous_dates):
         raise sqlite3.IntegrityError(
             "NOT NULL constraint failed: week_actions.week_start_date")
 
     fresh = db.get_action_item(item.id)
     fresh.start_date, fresh.due_date = W3S, W3E
-    type(db)._sync_week_action_range = raise_another_constraint
-    try:
+    with patch.object(DatabaseManager, "_sync_week_action_range", autospec=True,
+                      side_effect=raise_another_constraint):
         with pytest.raises(sqlite3.IntegrityError) as caught:
             db.update_action_item(fresh)
-    finally:
-        type(db)._sync_week_action_range = real_sync
 
     assert "NOT NULL" in str(caught.value)
     assert db.last_week_collision is None, (
         "a NOT NULL violation was reported to the user as an occupied week")
+
+
+def test_wasf8_a_sibling_refusal_does_not_relabel_the_next_one(vps):
+    """WAS-M2.11 — the attribution comes from the refusal, not from the last one.
+
+    The second cold pass's finding. The fact "a sibling is what the index
+    refused" was kept on the manager, which ``app.py`` builds once per session,
+    and the sync is not even entered when the item's *own* write is what
+    failed — so there was no moment at which it was cleared. One sibling clash
+    relabelled every later clash in the user's own plan element as somebody
+    else's, which is exactly the misdirection the two wordings exist to remove,
+    inverted. Both refusals here run on one manager, in that order.
+    """
+    db = vps.db_manager
+    ape1 = seed_ape(vps)
+    ape2 = seed_second_ape(vps)
+
+    # 1. a sibling refusal, to leave the old flag set.
+    mover = make_linked_week_item(vps, ape1, start=W1S, due=W1E, title="Mover")
+    make_linked_week_item(vps, ape2, start=W1S, due=W1E, title="Sibling",
+                          week_action_id=mover.week_action_id)
+    make_week_item(vps, ape2, start=W3S, due=W3E, title="Blocks the sibling")
+    fresh = db.get_action_item(mover.id)
+    fresh.start_date, fresh.due_date = W3S, W3E
+    assert db.update_action_item(fresh) is False
+    assert db.last_week_collision["source"] == "sibling", "setup did not refuse"
+
+    # 2. an ordinary refusal in the user's own plan element, same manager.
+    own = make_linked_week_item(vps, ape1, start="2026-03-02", due="2026-03-08",
+                                title="Own element")
+    make_week_item(vps, ape1, start="2026-03-09", due="2026-03-15",
+                   title="Blocks the user's own week")
+    fresh = db.get_action_item(own.id)
+    fresh.start_date, fresh.due_date = "2026-03-09", "2026-03-15"
+    assert db.update_action_item(fresh) is False
+    assert db.last_week_collision["source"] == "item", (
+        "a clash in the user's own plan element was blamed on a sibling")
+
+
+def test_wasf3_the_editor_does_not_write_saved_over_a_refused_week(vps):
+    """WAS-M2.12 — the surface ESD-A2 named can say no.
+
+    The second cold pass's finding. ``save_item`` discarded
+    ``update_action_item``'s return, wrote "✓ Saved" and returned True, so
+    ``save_and_close`` — the primary button — tore down the status line the
+    refusal had just been written to. The user saw nothing (P6). This batch is
+    what made a refusal reachable from this surface for a linked Weekly
+    Tactic, so the surface is in scope.
+
+    Driven through the stub pattern of
+    ``tests/test_item_editor_missing_row.py``, which is how this repo exercises
+    ``save_item`` without mapping a window.
+    """
+    from src.getmoredone.screens.item_editor import ItemEditorDialog
+
+    db = vps.db_manager
+    ape = seed_ape(vps)
+    mover = make_linked_week_item(vps, ape, start=W1S, due=W1E, title="Mover")
+    make_week_item(vps, ape, start=W3S, due=W3E, title="Already there")
+
+    texts = []
+    item = db.get_action_item(mover.id)
+    stub = _editor_stub(db, item, texts, start=W3S, due=W3E)
+
+    saved = stub.save_item()
+
+    assert saved is False, (
+        "the editor reported a successful save for a week that was refused")
+    assert texts and "✓ Saved" not in texts[0], texts
+    assert "stayed on" in texts[0], texts
+    assert _dates(db, mover.id) == (W1S, W1E)
 
 
 def test_wasf5_the_notice_names_the_right_plan_element(vps):
@@ -465,7 +601,8 @@ def test_wasf5_the_notice_names_the_right_plan_element(vps):
     clash is always in a *different* element. The single wording sent the user
     to check their own element's week, where they found it free.
     """
-    from getmoredone.screens.week_collision_notice import describe_week_collision
+    from src.getmoredone.screens.week_collision_notice import (
+        describe_week_collision)
 
     own = describe_week_collision({"kept_start": W1S, "rejected_start": W3S,
                                    "source": "item"})
@@ -561,23 +698,33 @@ def test_wasm42_one_place_writes_a_week_actions_date_range():
     the AST, rather than a floor: a floor passes while a third copy appears,
     which is the thing worth catching.
 
-    Scope is ``db_manager.py``. The VPS editors create and edit week actions
-    directly and are a different surface; this guard is about the item-save
-    paths not growing a second opinion again.
+    **Scope, stated so it is not read as more than it is.** Every module that
+    composes ``DatabaseManager`` is parsed, not only ``db_manager.py`` -- the
+    class is ``DatabaseManager(DBManagerProjectBoardsMixin,
+    DBManagerCommitmentsMixin)``, so a second writer added as a method of
+    either mixin would be exactly the defect this guard exists to catch and
+    the first version of it could not see (the second cold pass's finding).
+    Two things remain outside its reach, and no assertion can close them from
+    the AST: SQL built as an f-string (which is how
+    ``vps_manager_planning.update_week_action`` writes the same columns -- the
+    Week Action editor's own path, a different surface, named here because the
+    guard cannot name it), and a statement that sets only ``week_end_date``.
     """
-    source = (_ROOT / "src" / "getmoredone" / "db_manager.py").read_text()
-    tree = ast.parse(source)
-
+    modules = ("db_manager.py", "db_manager_project_boards.py",
+               "db_manager_commitments.py")
     writers = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.FunctionDef):
-            continue
-        for inner in ast.walk(node):
-            if not isinstance(inner, ast.Constant) or not isinstance(inner.value, str):
+    for name in modules:
+        path = _ROOT / "src" / "getmoredone" / name
+        assert path.exists(), f"{name} has moved; the guard's scope is stale"
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(node, ast.FunctionDef):
                 continue
-            sql = " ".join(inner.value.split()).upper()
-            if "UPDATE WEEK_ACTIONS" in sql and "WEEK_START_DATE" in sql:
-                writers.add(node.name)
+            for inner in ast.walk(node):
+                if not isinstance(inner, ast.Constant) or not isinstance(inner.value, str):
+                    continue
+                sql = " ".join(inner.value.split()).upper()
+                if "UPDATE WEEK_ACTIONS" in sql and "WEEK_START_DATE" in sql:
+                    writers.add(node.name)
 
     assert writers == {"_sync_week_action_range"}, (
         f"week_actions date ranges are written from {sorted(writers)}; the "
