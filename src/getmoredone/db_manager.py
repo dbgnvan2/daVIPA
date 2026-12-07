@@ -360,18 +360,26 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         # a cascade that fails part-way leaves neither the item nor its new plan
         # records behind (WT-M4.D). The re-file may move the item's dates, so it
         # has to run before they are written.
-        if refile:
-            target = item.start_date
-            if follow_tactic:
-                chosen = self.get_action_item(tactic_of(item))
-                if chosen is not None:
-                    target = chosen.start_date
-            with self.transaction():
+        # WAS-M2.2 — one transaction for every caller, not only the re-filing
+        # ones. A save now writes up to three things: the item, the week action
+        # it belongs to, and that week action's other week items. A failure
+        # part way has to leave none of them, and the non-refile callers (the
+        # Google Calendar importer) need that as much as the rest.
+        # ``transaction()`` is re-entrant, so a caller that already owns one
+        # joins it rather than committing early.
+        # Spec:  docs/spec_2026-12-07_week_action_date_sync.md#was-m2
+        # Tests: tests/test_week_action_date_sync.py
+        with self.transaction():
+            if refile:
+                target = item.start_date
+                if follow_tactic:
+                    chosen = self.get_action_item(tactic_of(item))
+                    if chosen is not None:
+                        target = chosen.start_date
                 self._refile_into_weekly_tactic(item, target)
-                return self._save_action_item(item, existing)
-
-        self.last_cascade_report = None
-        return self._save_action_item(item, existing)
+            else:
+                self.last_cascade_report = None
+            return self._save_action_item(item, existing)
 
     def _save_action_item(self, item: ActionItem, existing: Optional[ActionItem]) -> bool:
         """The write half of ``update_action_item``.
@@ -388,11 +396,75 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         original_dates = (existing.start_date, existing.due_date) if existing else None
         try:
             self._write_action_item(item)
+            # WAS-M1 — inside the same try, so a week that cannot move takes
+            # the collision path rather than raising, whichever of the two
+            # writes the index refuses.
+            self._sync_week_action_range(item)
         except sqlite3.IntegrityError as exc:
             self._handle_week_collision(item, original_dates, exc)
 
         self._commit_unless_in_transaction()
         return self.last_week_collision is None
+
+    def _sync_week_action_range(self, item: ActionItem) -> None:
+        """WAS-M1 — keep a week action, and its week items, on one week.
+
+        Purpose: a Weekly Tactic's dates *are* its week. When one moves, the
+                 ``week_actions`` row it belongs to and that row's other week
+                 items have to move with it, or the planning screens (which
+                 query ``week_actions.week_start_date``) go on showing the week
+                 it left.
+        Spec:    docs/spec_2026-12-07_week_action_date_sync.md#was-m1
+        Tests:   tests/test_week_action_date_sync.py
+
+        The single place this write happens, asserted by
+        ``test_wasm42_one_place_writes_a_week_actions_date_range``.
+        ``reschedule_item`` used to hold a second copy that snapped nothing,
+        caught nothing and rolled back nothing (WAS-F1 to WAS-F3); it now
+        reaches this through ``update_action_item`` like every other surface.
+
+        Called after the item's own row is written, so ``item`` already carries
+        the snapped dates and this cannot disagree with the snapper about what
+        the week is.
+        """
+        if item.item_type != "week" or not item.week_action_id:
+            return
+
+        current = self.db.conn.execute(
+            "SELECT week_start_date, week_end_date FROM week_actions WHERE id = ?",
+            (item.week_action_id,),
+        ).fetchone()
+        if current is None:
+            return
+
+        if (current["week_start_date"], current["week_end_date"]) == (
+                item.start_date, item.due_date):
+            # WAS-M1.4 — a save that did not move the week leaves the row
+            # alone, so an ordinary edit does not churn its updated_at.
+            return
+
+        now = datetime.now().isoformat()
+        self.db.conn.execute(
+            """
+            UPDATE week_actions
+            SET week_start_date = ?, week_end_date = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (item.start_date, item.due_date, now, item.week_action_id),
+        )
+        # The item itself is excluded only to avoid rewriting the row written a
+        # moment ago; including it would set the same dates, so no test can see
+        # the difference and none asserts it. What does matter: one statement,
+        # so SQLite applies it to every sibling or to none -- a sibling that
+        # cannot move takes the whole save down with it.
+        self.db.conn.execute(
+            """
+            UPDATE action_items
+            SET start_date = ?, due_date = ?, updated_at = ?
+            WHERE week_action_id = ? AND item_type = 'week' AND id <> ?
+            """,
+            (item.start_date, item.due_date, now, item.week_action_id, item.id),
+        )
 
     def _handle_week_collision(self, item: ActionItem, original_dates, exc):
         """WT-M1.C.5 — a re-snapped week collided with an existing tactic.
@@ -425,6 +497,13 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         item.start_date, item.due_date = original_dates
         try:
             self._write_action_item(item)
+            # WAS-M2.2 — the refused save may have moved the week action before
+            # the write that failed. Re-running the sync with the dates the item
+            # is keeping puts it back; it is a no-op when nothing moved, because
+            # the sync returns early once the row already agrees with the item.
+            # Without this the week action was left naming a week none of its
+            # items occupied, which is the state WAS-F2 measured.
+            self._sync_week_action_range(item)
         except sqlite3.IntegrityError:
             # The original dates collide too — this was never a re-snap problem.
             item.start_date, item.due_date = snapped
@@ -1272,43 +1351,29 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
 
         from_start, from_due = item.start_date, item.due_date
 
-        # Weekly linked items should update the shared week_action date range.
-        if item.item_type == "week" and item.week_action_id:
-            target_start = new_start
-            target_due = new_due
-
+        # WAS-M2 — a linked week item used to take a branch of its own here,
+        # which wrote week_actions and the sibling items directly: it snapped
+        # nothing, caught no collision, rolled nothing back and returned True
+        # whatever happened (WAS-F1 to WAS-F3). It is gone. A week item now goes
+        # down the ordinary path like every other item, and the sync travels
+        # with the save, in ``_sync_week_action_range``.
+        # Spec:  docs/spec_2026-12-07_week_action_date_sync.md#was-m2
+        # Tests: tests/test_week_action_date_sync.py
+        #
+        # One behaviour of that branch is carried across: a caller passing
+        # new_start=None for a linked week item meant "keep the week action's
+        # own start", not "clear the date".
+        if item.item_type == "week" and item.week_action_id and (
+                new_start is None or new_due is None):
             wa = self.db.conn.execute(
                 "SELECT week_start_date, week_end_date FROM week_actions WHERE id = ?",
                 (item.week_action_id,),
             ).fetchone()
             if wa:
-                target_start = target_start or wa["week_start_date"]
-                target_due = target_due or wa["week_end_date"]
-
-            target_start = target_start or item.start_date
-            target_due = target_due or item.due_date
-            now = datetime.now().isoformat()
-
-            self.db.conn.execute(
-                """
-                UPDATE week_actions
-                SET week_start_date = ?, week_end_date = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (target_start, target_due, now, item.week_action_id),
-            )
-            self.db.conn.execute(
-                """
-                UPDATE action_items
-                SET start_date = ?, due_date = ?, updated_at = ?
-                WHERE week_action_id = ? AND item_type = 'week'
-                """,
-                (target_start, target_due, now, item.week_action_id),
-            )
-            self._record_reschedule(item_id, from_start, from_due,
-                                    target_start, target_due, reason)
-            self._commit_unless_in_transaction()
-            return True
+                new_start = new_start or wa["week_start_date"]
+                new_due = new_due or wa["week_end_date"]
+            new_start = new_start or item.start_date
+            new_due = new_due or item.due_date
 
         # Update item
         item.start_date = new_start
