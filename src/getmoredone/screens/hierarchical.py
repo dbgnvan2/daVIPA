@@ -2,6 +2,9 @@
 Hierarchical screen - shows items in parent-child tree view.
 """
 
+import logging
+from datetime import date
+
 import customtkinter as ctk
 from typing import Optional, TYPE_CHECKING, List
 
@@ -27,6 +30,8 @@ from .title_format import (
 )
 from .item_list_columns import ItemListLayout, TextColumn, ToolbarWrap
 
+logger = logging.getLogger(__name__)
+
 # Each tree level indents its title this far, inside the title column.
 INDENT_PX = 30
 
@@ -40,18 +45,41 @@ def hierarchy_sort_key(item: ActionItem):
     Spec:    docs/spec_2026-12-07_hierarchy_sort_by_date.md
     Tests:   tests/test_hierarchical_sort.py
 
+    **Open work first, whatever its date** (HSD-M9). A completed item keeps the
+    dates it had, and a finished item's dates are in the past almost by
+    definition: on the live database 740 of the 742 completed roots are dated
+    before today, against 108 open ones dated today or later. Ordering on the
+    date alone therefore put every open item *below* every completed one on the
+    ``all`` filter -- the same "reads as missing" the sort was written to fix,
+    only worse. It reached the default ``open`` filter too, because
+    ``get_children`` takes no status filter and a parent's child list mixes
+    statuses. So anything that is not open sorts after everything that is.
+
     The date read is ``start_date``, falling back to ``due_date``; a blank
     string counts as unset, as ``NULL`` does. Dates are stored zero-padded
     ``YYYY-MM-DD`` text, so they compare correctly as strings -- the same
-    assumption ``models.py`` already makes. The tie-break is the order the two
-    readers used before this change, so items sharing a date do not move.
+    assumption ``models.py`` already makes. A value that is not an ISO date is
+    treated as no date at all and logged: nothing on the write path enforces
+    the format (``item_editor.py`` catches the parse error and stores the raw
+    text), so without this a ``12/07/2026`` would pin itself above every real
+    date in silence. The tie-break is the order the two readers used before
+    this change, so items sharing a date do not move.
 
     The sort is applied here and not in ``get_root_items`` or ``get_children``:
     ``get_children`` has seven callers in ``src/``, and re-ordering its SQL
     would change six screens that did not ask for it.
     """
     when = (item.start_date or "").strip() or (item.due_date or "").strip()
-    return (when == "", when, -(item.priority_score or 0), item.created_at or "")
+    if when:
+        try:
+            date.fromisoformat(when)
+        except ValueError:
+            logger.warning(
+                "Hierarchical sort: item %s has an unusable date %r; "
+                "sorting it with the undated items", item.id, when)
+            when = ""
+    return (item.status != Status.OPEN, when == "", when,
+            -(item.priority_score or 0), item.created_at or "")
 
 
 if TYPE_CHECKING:
