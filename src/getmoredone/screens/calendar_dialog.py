@@ -4,6 +4,7 @@ Dialog for creating Google Calendar events linked to action items.
 
 import customtkinter as ctk
 import gc
+import logging
 import threading
 from datetime import datetime, timedelta, date
 from typing import Optional, TYPE_CHECKING
@@ -11,6 +12,8 @@ from typing import Optional, TYPE_CHECKING
 from ..app_settings import AppSettings
 from ..date_utils import increment_date
 from ..theme import button_style, status_text_color
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..db_manager import DatabaseManager
@@ -393,36 +396,45 @@ class CalendarEventDialog(ctk.CTkToplevel):
             )
             return
 
-        # GCH-M3.6 -- one create per item, across dialogs. The flag above is
-        # per instance, and closing this dialog mid-create is allowed, so the
-        # user can reopen the item and press Create while the first worker is
-        # still waiting on a browser consent. That booked two meetings.
-        if not claim_item_event(db_path, self.item_id):
-            self.error_label.configure(text=already_running_message())
-            return
-
-        self._create_running = True
-        self._create_result = None
-        self._create_thread = None
-        self.btn_create.configure(state="disabled")
-
+        # Both flags before the claim, and the claim inside the ``try``: the
+        # four statements that used to sit between them (a label write and a
+        # button write, either of which can raise ``TclError`` on a widget
+        # being torn down) were outside every handler, so a failure there held
+        # the item's slot for the life of the process and no later Create on
+        # that item could ever start.
         started = False
+        claimed = False
         try:
+            # GCH-M3.6 -- one create per item, across dialogs. The flag above
+            # is per instance, and closing this dialog mid-create is allowed,
+            # so the user can reopen the item and press Create while the first
+            # worker is still waiting on a browser consent. That booked two
+            # meetings.
+            if not claim_item_event(db_path, self.item_id):
+                self.error_label.configure(text=already_running_message())
+                return
+            claimed = True
+
+            self._create_running = True
+            self._create_result = None
+            self._create_thread = None
+            self.btn_create.configure(state="disabled")
+
             # Imported here, on the Tk thread, and closed over: a worker that
             # had to import while handling its own exception could meet an
             # unbound name instead of reporting (the same lesson as the Plan
             # export's worker).
             from ..calendar_item_events import (
-                create_event_for_item, CreateAlreadyRunning, EventLinkMissing,
-                EventRecordFailed, ItemMissing,
+                create_event_for_item, EventLinkMissing, EventRecordFailed,
+                ItemMissing,
             )
             from ..google_calendar import ConsentNotCompleted
 
             # The failures that write their own full sentence, including what
             # to do next. Prefixing these with "Calendar error:" would bury it.
             speaks_for_itself = (
-                ConsentNotCompleted, CreateAlreadyRunning, EventLinkMissing,
-                EventRecordFailed, ItemMissing,
+                ConsentNotCompleted, EventLinkMissing, EventRecordFailed,
+                ItemMissing,
             )
 
             def work():
@@ -438,9 +450,26 @@ class CalendarEventDialog(ctk.CTkToplevel):
                     # Inside the try: the result is recorded before anything
                     # else can fail.
                     self._create_result = ("outcome", outcome)
+                    # Logged here, on the worker, before the result enters the
+                    # Tk hand-off: everything downstream of this line is a
+                    # chain of widgets, every one of which can be torn down
+                    # before the sentence is read. The log is the only record
+                    # of the event that survives that (P2).
+                    logger.info(
+                        "calendar event created for item=%s: %s",
+                        self.item_id, outcome.url,
+                    )
                 except FileNotFoundError as error:
+                    logger.error(
+                        "calendar create failed for item=%s: %s",
+                        self.item_id, error,
+                    )
                     self._create_result = ("error", str(error))
                 except RuntimeError as error:
+                    logger.error(
+                        "calendar create failed for item=%s: %s",
+                        self.item_id, error,
+                    )
                     if isinstance(error, speaks_for_itself):
                         self._create_result = ("error", str(error))
                     else:
@@ -450,6 +479,9 @@ class CalendarEventDialog(ctk.CTkToplevel):
                 except Exception as error:  # noqa: BLE001 - P15: the worker has
                     # a top-level guard, or a failure here is a silent no-op
                     # with a button that never comes back.
+                    logger.exception(
+                        "calendar create failed for item=%s", self.item_id
+                    )
                     self._create_result = ("error", f"Unexpected error: {error}")
                 finally:
                     # However this ended, the item is free for another create.
@@ -481,8 +513,9 @@ class CalendarEventDialog(ctk.CTkToplevel):
             )
         finally:
             # The worker's ``finally`` gives the slot back on every path it
-            # reaches. If no worker was ever started, nothing else will.
-            if not started:
+            # reaches. If no worker was ever started, nothing else will -- and
+            # a create refused for want of the slot never held it.
+            if claimed and not started:
                 release_item_event(db_path, self.item_id)
 
     def _poll_host(self):
@@ -618,7 +651,12 @@ class CalendarEventDialog(ctk.CTkToplevel):
         try:
             callback(url, message)
         except Exception:  # noqa: BLE001 - the opener may be half torn down
-            pass
+            # Swallowed, because a create that has already happened must not
+            # be reported as a failure by a reporting bug -- but logged, so a
+            # real defect in the opener is not invisible (P2).
+            logger.exception(
+                "the calendar create result could not be handed to the opener"
+            )
 
     def _still_open(self) -> bool:
         """Whether this dialog's widgets are still there to be written to."""

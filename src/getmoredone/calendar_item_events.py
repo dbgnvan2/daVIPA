@@ -27,14 +27,34 @@ reporting stays with the widgets.
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 import threading
-from contextlib import contextmanager
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from .db_manager import DatabaseManager
 from .models import ItemLink
+
+logger = logging.getLogger(__name__)
+
+#: How hard to try to write the record for an event Google has already
+#: accepted, before giving up and telling the user it exists unrecorded.
+#:
+#: Purpose: GCH-M3.9 -- a locked database is transient, and the first version
+#:          of GCH-M3.7 turned it into "do not create it again" (P1).
+#: Tests:   tests/test_calendar_item_events.py::test_gchm39_a_locked_database_is_retried_before_it_is_terminal
+#:
+#: The running app holds the only other connection, ``sqlite3.connect`` passes
+#: no ``timeout=`` so the ceiling is SQLite's 5-second default, and the worker
+#: opens its own connection -- so ``database is locked`` is the likeliest
+#: failure in that block, and it is exactly the one worth retrying. The remote
+#: half of this function already has timeout, retry and backoff; this is the
+#: local half of the same rule.
+RECORD_ATTEMPTS = 3
+RECORD_BACKOFF_SECONDS = 0.5
 
 #: The creates running now, keyed by ``(database path, item id)``.
 #:
@@ -85,17 +105,6 @@ def item_event_in_flight(db_path, item_id) -> bool:
         return _key(db_path, item_id) in _CREATES_IN_FLIGHT
 
 
-@contextmanager
-def claimed_item_event(db_path, item_id):
-    """Hold the slot for a block, and give it back however the block ends."""
-    if not claim_item_event(db_path, item_id):
-        raise CreateAlreadyRunning(already_running_message())
-    try:
-        yield
-    finally:
-        release_item_event(db_path, item_id)
-
-
 def already_running_message() -> str:
     """What to say when a create for this item is already under way.
 
@@ -123,10 +132,6 @@ def event_recorded_badly_message(url: str) -> str:
 
 class ItemMissing(RuntimeError):
     """The Action Item this event was for is no longer in the database."""
-
-
-class CreateAlreadyRunning(RuntimeError):
-    """A create for this item is already in flight (GCH-M3.6)."""
 
 
 class EventRecordFailed(RuntimeError):
@@ -172,6 +177,44 @@ class ItemEventOutcome:
     event_id: Optional[str] = None
 
 
+def _record_event(db, request: "ItemEventRequest", url: str) -> None:
+    """Write the link and the meeting flags as one unit.
+
+    Purpose: GCH-M3.7 / M3.10 -- the record, and only the record.
+    Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests:   tests/test_calendar_item_events.py::test_gchm310_a_concurrent_edit_is_not_reverted
+
+    The row is read again **here**, inside the transaction, rather than reused
+    from the copy taken before the remote call. ``update_action_item`` is a
+    full-object save -- every column comes from the object it is handed -- and
+    the remote call in between can take as long as a 30-second transport plus
+    its backoff. D4 invites the user to close this dialog and carry on working,
+    so a title they edited and saved during the create was being written back
+    to what it was when the dialog opened. That is the same stale-copy defect
+    GCH-M3.8 fixed on the editor's side; this is the worker's side of it.
+    """
+    with db.transaction():
+        item = db.get_action_item(request.item_id)
+        if item is None:
+            raise ItemMissing(
+                "This item was deleted while its calendar event was being "
+                "created."
+            )
+
+        db.add_item_link(
+            ItemLink(
+                item_id=request.item_id,
+                url=url,
+                label=f"Calendar: {request.summary}",
+                link_type="google_calendar",
+            )
+        )
+
+        item.is_meeting = True
+        item.meeting_start_time = request.start.isoformat()
+        db.update_action_item(item)
+
+
 def create_event_for_item(
     request: ItemEventRequest,
     *,
@@ -198,7 +241,7 @@ def create_event_for_item(
 
     It does not take the in-flight claim itself: the caller takes it before
     the worker exists, so a second Create can be refused on the thread that
-    can say so (``claimed_item_event``).
+    can say so (``claim_item_event``).
     """
     db = DatabaseManager(db_path=db_path)
     try:
@@ -223,7 +266,7 @@ def create_event_for_item(
         if not url:
             raise EventLinkMissing("Event created but no link returned")
 
-        # One unit, and its failure is its own outcome.
+        # One unit, retried, and its failure is its own outcome.
         #
         # GCH-M3.7 -- the event above is committed on Google's side and cannot
         # be taken back. A write that fails here used to reach the dialog as
@@ -231,25 +274,41 @@ def create_event_for_item(
         # so the user retried and booked the meeting twice. Two writes, so the
         # transaction matters as well: the link without the flags, or the
         # flags without the link, is a row that reads as half-scheduled.
-        try:
-            with db.transaction():
-                db.add_item_link(
-                    ItemLink(
-                        item_id=request.item_id,
-                        url=url,
-                        label=f"Calendar: {request.summary}",
-                        link_type="google_calendar",
-                    )
-                )
+        #
+        # GCH-M3.9 -- and retried before it is called terminal. The message
+        # this raises tells the user not to create the event again, which is
+        # a permanent verdict; a database locked for a second or two does not
+        # deserve one (P1). The block rolls back cleanly, so re-running it is
+        # safe.
+        last_error = None
+        for attempt in range(1, RECORD_ATTEMPTS + 1):
+            try:
+                _record_event(db, request, url)
+                return ItemEventOutcome(url=url, event_id=event_id)
+            except sqlite3.OperationalError as error:
+                # The retryable family, and the only one here: the running app
+                # holds the other connection, and "database is locked" clears
+                # on its own. Everything else below is terminal at the first
+                # attempt -- a deleted row and a disk error do not improve by
+                # being asked again, and the user is waiting.
+                last_error = error
+                if attempt == RECORD_ATTEMPTS:
+                    break
+                time.sleep(RECORD_BACKOFF_SECONDS * (2 ** (attempt - 1)))
+            except Exception as error:  # noqa: BLE001 - re-raised, named below
+                last_error = error
+                break
 
-                item.is_meeting = True
-                item.meeting_start_time = request.start.isoformat()
-                db.update_action_item(item)
-        except Exception as error:  # noqa: BLE001 - re-raised, named
-            raise EventRecordFailed(
-                event_recorded_badly_message(url), url
-            ) from error
-
-        return ItemEventOutcome(url=url, event_id=event_id)
+        # Before the exception leaves this thread: the sentence below reaches
+        # the user through a chain of Tk widgets, and every one of them can be
+        # torn down by the time it lands. The log is the durable record that
+        # an event exists which this database does not know about (P2).
+        logger.error(
+            "calendar event created but not recorded: item=%s url=%s: %s",
+            request.item_id, url, last_error,
+        )
+        raise EventRecordFailed(
+            event_recorded_badly_message(url), url
+        ) from last_error
     finally:
         db.close()
