@@ -7,6 +7,8 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-07
+
 ### Changed — the Hierarchical tree is ordered by date (2026-12-07)
 
 - **Each level of the tree now reads earliest date first.** The roots came
@@ -1961,7 +1963,8 @@ published release.
 - No auto-update. New versions are downloaded manually.
 - No bundled music. Point Settings at a folder of your own.
 
-[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.8...HEAD
+[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.9...HEAD
+[0.3.9]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.5...v0.3.6
