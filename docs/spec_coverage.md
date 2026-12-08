@@ -3001,7 +3001,7 @@ Four findings from the pre-push sweep closed in the same batch. Spec §9.
 | **GCH-M2.7** | a poll that cannot be scheduled re-enables the button and says so, instead of being swallowed | done | `test_gchm27_a_poll_that_cannot_be_scheduled_gives_the_button_back` |
 | **GCH-M3.6** | one create per item across dialogs: the second is refused with no worker and no call to the calendar | done | `test_gchm36_a_second_dialog_cannot_create_the_same_event`, `test_gchm36_a_second_claim_on_the_same_item_is_refused` |
 | **GCH-M3.6a** | the slot is per item and per database, and comes back when the create finishes | done | `test_gchm36a_the_slot_is_per_item_and_per_database`, `test_gchm36a_the_slot_comes_back_when_the_create_finishes` |
-| **GCH-M3.6b** | a create that never starts a worker gives the slot back | done | `test_gchm36b_the_context_manager_gives_the_slot_back_on_a_failure`, `test_gchm36b_a_refused_create_does_not_consume_the_slot` |
+| **GCH-M3.6b** | a create that never starts a worker gives the slot back, and the refusal names what is running | done | `test_gchm36b_a_refused_create_does_not_consume_the_slot`, `test_gchm36b_the_refusal_names_the_create_that_is_already_running` |
 | **GCH-M3.7** | a write that fails after Google accepted the event carries the link and says not to retry | done | `test_gchm37_a_write_that_fails_after_the_event_says_do_not_retry` |
 | **GCH-M3.7a** | the link and the meeting flags are one transaction | done | `test_gchm37a_a_half_written_record_is_rolled_back` |
 | **GCH-M3.8** | the poll outlives the dialog, is hosted on the parent, and reports a landed create to the opener | done | `test_gchm38_a_create_landing_after_the_close_reaches_the_opener`, `test_gchm35b_destroy_leaves_the_poll_running`, `test_gchm35c_the_poll_is_scheduled_on_the_parent` |
@@ -3026,3 +3026,21 @@ reads twice. `test_gchm33a` exists because the extracted create reads the item
 *before* it asks the client for an event, so a row deleted while the dialog was
 open refuses without leaving an event in the user's calendar that nothing
 points at.
+
+### The second fix round (2026-12-08)
+
+Five findings from the cold pass over the fix commits, closed in the same
+batch. Spec §10. One filed (`GCH-A12`), one dropped below the bar — both named
+there.
+
+| ID | Criterion | Status | Test |
+|---|---|---|---|
+| **GCH-M3.6c** | a widget failure before the worker exists frees the item's slot | done | `test_gchm36c_a_widget_failure_before_the_worker_frees_the_slot` |
+| **GCH-M3.8c** | the unrecorded event's sentence reaches the opener whole, through the real chain | done | `test_gchm38b_a_record_failure_carries_its_link_to_the_opener` |
+| **GCH-M3.9** | a locked database is retried with backoff, and the row lands | done | `test_gchm39_a_locked_database_is_retried_before_it_is_terminal` |
+| **GCH-M3.9a** | a lock that never clears is bounded, then terminal | done | `test_gchm39a_a_lock_that_never_clears_is_terminal_in_the_end` |
+| **GCH-M3.9b** | a failure that cannot clear is not retried at all | done | `test_gchm39b_a_failure_that_cannot_clear_is_not_retried` |
+| **GCH-M3.10** | an edit saved during a create is not reverted by it | done | `test_gchm310_a_concurrent_edit_is_not_reverted` |
+| **GCH-M3.11** | an unrecorded event reaches the log with its URL and item id | done | `test_gchm311_an_event_that_could_not_be_recorded_is_logged` |
+| **GCH-M3.11a** | the worker logs the URL of every event it creates | done | `test_gchm311a_the_worker_logs_the_event_it_created` |
+| **GCH-M3.11b** | a callback that raises is logged with its traceback | done | `test_gchm311b_a_broken_opener_is_logged_rather_than_swallowed` |

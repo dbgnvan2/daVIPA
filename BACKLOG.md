@@ -157,6 +157,18 @@ the GCH batch, where it was noticed.
 **Priority:** Low
 **Effort:** Low (one pin, one `try`/`except` deleted, one test retired)
 
+### GCH-A12 — `plan.py`'s export poll swallows the failure GCH-M2.7 named (medium)
+
+`_schedule_export_poll` (`plan.py:2028-2033`) wraps its `after()` in
+`except Exception: # the widget is gone; nothing to tell`. When the schedule
+fails for any other reason the Export button stays disabled with nothing said,
+and no code path revives it — which is exactly the defect GCH-M2.7 declared
+unacceptable and fixed in the calendar dialog. Same shape, another screen, so
+it is filed rather than carried into the GCH batch (rule 8).
+
+**Priority:** Medium
+**Effort:** Low (one handler, the pattern already written next door)
+
 ## Outstanding — the GCH manual walk (filed 2026-12-08)
 
 The seven steps in `docs/spec_2026-12-07_calendar_oauth_hang.md#5-manual-walk`

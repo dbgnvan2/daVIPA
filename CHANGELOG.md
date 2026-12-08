@@ -32,6 +32,17 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   saying why (`GCH-M3.6`). And a create that Google accepted but this app could
   not record now says so, with the link, and tells you not to retry, instead of
   reporting a flat failure over an event that exists (`GCH-M3.7`).
+- **Work you save while a calendar event is being created is no longer lost.**
+  The create wrote back the copy of the item it had read before calling Google,
+  so a title or description edited and saved in that window — seconds, or
+  longer on a slow connection — was silently reverted. It now re-reads the row
+  and touches only the two meeting fields it owns (`GCH-M3.10`).
+- **A busy database no longer turns into a false alarm.** If the app held the
+  database at the moment the event was recorded, the create reported that the
+  event existed unrecorded and told you not to try again. It now waits and
+  retries before saying that, and every created event's link is written to
+  `app.log` either way, so it can be found after the dialog is gone
+  (`GCH-M3.9`, `GCH-M3.11`).
 - **The Gmail importer's calls had no socket timeout at all**, so a half-open
   connection hung the importer thread and the scheduled run with no ceiling. Its
   service is now built on a timed-out transport, and both of its sign-in paths

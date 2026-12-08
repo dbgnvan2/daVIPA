@@ -522,3 +522,106 @@ runs the whole migration pass on a fresh worker connection, with SQLite's
 three are in `BACKLOG.md` with their reasons. None is a regression from this
 batch: A9 and A10 are improvements that stopped at the edge of the approved
 scope, and A11 is a dependency decision.
+
+## 10. The second fix round (added 2026-12-08, after the re-sweep)
+
+The fix commits of §9 went back through a cold pass — a fix commit is the
+least-reviewed code in any change, written last and in the most anchored
+state. Eight findings, three of them high, all three in the record path §9 had
+just added. Five fixed here, one filed, one dropped.
+
+### GCH-M3.10 — the create writes only what it owns
+
+`create_event_for_item` read the item, called Google, then wrote that
+pre-call object back. `update_action_item` is a **full-object save** — every
+column comes from the object it is handed — and the remote half of this
+function can take a 30-second transport plus its backoff. D4 invites the user
+to close the dialog and carry on working, so a title or a description they
+edited and saved in that window was silently reverted to what it was when the
+dialog opened.
+
+This is the mirror of GCH-M3.8: that fixed the editor's stale copy, and left
+the worker's. The record is now a helper, `_record_event`, which re-reads the
+row **inside** its transaction and sets only `is_meeting` and
+`meeting_start_time`.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.10 | an edit saved during a create survives it; the two meeting fields still land | `test_calendar_item_events.py::test_gchm310_a_concurrent_edit_is_not_reverted` |
+
+### GCH-M3.9 — a locked database is transient, not terminal
+
+The §9 record block was `except Exception`, and the sentence it raises is a
+permanent verdict: the event is on your calendar, do not create it again. A
+`sqlite3.OperationalError: database is locked` reached it — the running app
+holds the other connection, `sqlite3.connect` passes no `timeout=` so the
+ceiling is SQLite's 5-second default, and GCH-A10 means the worker's own
+connection runs the migration pass — and a lock that clears in a second became
+an instruction to go and tidy up a calendar by hand (P1).
+
+Three attempts, 0.5s doubling, then the honest failure. Only the lock family
+is retried: a deleted row and a disk error do not improve by being asked
+again, and the user is sitting in front of the dialog.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.9 | a lock that clears is retried, with backoff, and the row lands | `test_calendar_item_events.py::test_gchm39_a_locked_database_is_retried_before_it_is_terminal` |
+| GCH-M3.9a | a lock that never clears is still bounded, and then terminal | `::test_gchm39a_a_lock_that_never_clears_is_terminal_in_the_end` |
+| GCH-M3.9b | a failure that cannot clear is not retried at all | `::test_gchm39b_a_failure_that_cannot_clear_is_not_retried` |
+
+### GCH-M3.11 — the orphan event outlives the widgets
+
+Nothing in the chain logged. The URL of an event Google had accepted and this
+database had not recorded existed only as the text of a label, in a dialog the
+user is invited to close, reported through a callback into an editor that may
+itself be gone. Every teardown path lost it, and with it the only name for a
+meeting that exists (P2).
+
+Three lines, each on the thread that has the fact: the worker logs the created
+URL inside the `try` that recorded the result, before the Tk hand-off;
+`create_event_for_item` logs the unrecorded event before raising; and
+`_tell_opener`'s guard — which must stay, because a reporting bug must not be
+painted as a failed create — now logs the traceback instead of passing.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.11 | an event that could not be recorded reaches the log with its URL and item id | `test_calendar_item_events.py::test_gchm311_an_event_that_could_not_be_recorded_is_logged` |
+| GCH-M3.11a | the worker logs the URL of every event it creates | `test_calendar_dialog_worker.py::test_gchm311a_the_worker_logs_the_event_it_created` |
+| GCH-M3.11b | a callback that raises is logged with its traceback, not swallowed | `::test_gchm311b_a_broken_opener_is_logged_rather_than_swallowed` |
+| GCH-M3.8c | the orphan event's sentence reaches the opener whole, through the real chain | `::test_gchm38b_a_record_failure_carries_its_link_to_the_opener` |
+
+### GCH-M3.6 (extended) — the claim is inside the block that frees it
+
+The claim was taken four statements above the `try` whose `finally` releases
+it, and two of those statements write to widgets. A `TclError` from either — a
+dialog torn down as the click lands — held the item's slot **for the life of
+the process**, and no later Create on that item could start. The claim is now
+the first statement inside that `try`, with a `claimed` flag so a create
+refused for want of the slot does not release one it never held.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.6c | a widget failure before the worker exists frees the item's slot | `test_calendar_dialog_worker.py::test_gchm36c_a_widget_failure_before_the_worker_frees_the_slot` |
+
+### Dead code, removed
+
+`claimed_item_event` and `CreateAlreadyRunning` were written for a caller that
+never materialised: the dialog claims and releases directly, because the
+refusal has to be a label and not an exception. Both are deleted, and the two
+tests that exercised them go with them. `already_running_message` is still the
+dialog's sentence and keeps a test of its own.
+
+### Filed rather than fixed
+
+`GCH-A12` — `plan.py::_schedule_export_poll` swallows exactly the failure
+GCH-M2.7 declared unacceptable, leaving the Export button disabled with
+nothing said. It is the same defect in another screen, so it goes to
+`BACKLOG.md` as one line rather than into this batch.
+
+### Dropped below the bar
+
+`update_action_item` returns a value that `_record_event` discards, so a
+week-boundary collision inside it would be a partial save reported as a whole
+one. Real, but it needs the collision *and* the create in the same second, and
+the row it would leave is the one this path already writes. Noted here, not
+filed.
