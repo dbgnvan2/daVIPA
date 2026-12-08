@@ -2991,6 +2991,28 @@ original line it names.
 | **GCH-M5.1** | `consent_timed_out_message()` is module-level, names the sign-in as what did not finish, and says it can be retried | done | `test_gchm51_the_timeout_message_says_what_to_do` |
 | **GCH-M5.2** | `docs/USER_GUIDE.md` §6, `README.md`, `INSTALL.md` and `docs/google-calendar-setup.md` describe the bounded sign-in and the background create | partial | `tools/agents/check_docs_sync.py` passes over the batch; the §5 manual walk is outstanding (`BACKLOG.md`) |
 
+### The fix round (2026-12-08)
+
+Four findings from the pre-push sweep closed in the same batch. Spec §9.
+
+| ID | Criterion | Status | Test |
+|---|---|---|---|
+| **GCH-M1.6** | the `except ImportError` fallback reports a timeout, and assigns exactly `AttributeError` | done | `test_gchm16_the_import_fallback_still_reports_a_timeout`, `test_gchm16a_the_fallback_is_the_base_class_the_library_derives_from`, `test_gchm16b_the_fallback_assigns_the_librarys_own_base_class` |
+| **GCH-M2.7** | a poll that cannot be scheduled re-enables the button and says so, instead of being swallowed | done | `test_gchm27_a_poll_that_cannot_be_scheduled_gives_the_button_back` |
+| **GCH-M3.6** | one create per item across dialogs: the second is refused with no worker and no call to the calendar | done | `test_gchm36_a_second_dialog_cannot_create_the_same_event`, `test_gchm36_a_second_claim_on_the_same_item_is_refused` |
+| **GCH-M3.6a** | the slot is per item and per database, and comes back when the create finishes | done | `test_gchm36a_the_slot_is_per_item_and_per_database`, `test_gchm36a_the_slot_comes_back_when_the_create_finishes` |
+| **GCH-M3.6b** | a create that never starts a worker gives the slot back | done | `test_gchm36b_the_context_manager_gives_the_slot_back_on_a_failure`, `test_gchm36b_a_refused_create_does_not_consume_the_slot` |
+| **GCH-M3.7** | a write that fails after Google accepted the event carries the link and says not to retry | done | `test_gchm37_a_write_that_fails_after_the_event_says_do_not_retry` |
+| **GCH-M3.7a** | the link and the meeting flags are one transaction | done | `test_gchm37a_a_half_written_record_is_rolled_back` |
+| **GCH-M3.8** | the poll outlives the dialog, is hosted on the parent, and reports a landed create to the opener | done | `test_gchm38_a_create_landing_after_the_close_reaches_the_opener`, `test_gchm35b_destroy_leaves_the_poll_running`, `test_gchm35c_the_poll_is_scheduled_on_the_parent` |
+| **GCH-M3.8a** | a landed failure reaches the opener too, and no widget of the closed dialog is touched | done | `test_gchm38a_a_failure_after_the_close_reaches_the_opener_too`, `test_gchm35a_the_poll_of_a_closed_dialog_touches_no_widget` |
+| **GCH-M3.8b** | the editor re-reads the row and re-syncs its widgets, and writes to nothing when it is closed or the row is gone | done | `test_gchm38a_a_landed_create_refreshes_the_editor`, `test_gchm38b_a_landed_failure_reaches_the_error_label`, `test_gchm38c_a_closed_editor_is_not_written_to`, `test_gchm38d_a_deleted_row_is_reported_not_assumed` |
+
+GCH-M3.8 is the one regression this batch introduced and then closed, and
+closing it reversed GCH-M3.5's first implementation: `destroy` used to cancel
+the poll, which is what left the item editor holding a copy of the item it had
+loaded. Two tests changed to say the opposite, under AGENTS.md's case (b).
+
 The one `partial` is honest, not a shortfall in the code: GCH-M5.2's second
 half is a seven-step walk through the real dialog, and this checkout never puts
 a window on screen. The walk is filed in `BACKLOG.md` under *Outstanding — the

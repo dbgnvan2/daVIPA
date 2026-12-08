@@ -409,3 +409,116 @@ GETMOREDONE_NO_MAPPED_WINDOWS=1 nice -n 19 taskpolicy -b ./venv/bin/python -m py
   fixture. The new dialog tests will not take it — they use the withdrawn root
   the existing dialog tests use — so the count should not move; the contract
   test is in the targeted run above, so it fails locally if it does.
+
+---
+
+## 9. The fix round (added 2026-12-08, after the sweep)
+
+The cold `learning-qa` pass, a security pass and a correctness pass ran over
+the three commits before the push. Four findings were real and are fixed here;
+three were real and are filed instead, with the reason. The criteria below are
+part of this spec, not a separate one: they are defects this batch introduced
+or left, and they close in it.
+
+### GCH-M1.6 — the import fallback is not unproven code
+
+`WSGITimeoutError` is aliased to `AttributeError` when the library is too old
+to have it. `timeout_seconds` is older than the class, so the ceiling still
+applies on such a release and the timeout arrives as the plain `AttributeError`
+raised by reading `last_request_uri` off a request that never came — which is
+what the alias catches. Nothing exercised that arm.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M1.6 | the fallback arm reports a timeout, and assigns exactly `AttributeError` | `test_calendar_oauth_bounds.py::test_gchm16_the_import_fallback_still_reports_a_timeout`, `::test_gchm16a_the_fallback_is_the_base_class_the_library_derives_from`, `::test_gchm16b_the_fallback_assigns_the_librarys_own_base_class` |
+
+The residual is unchanged and still a known cost: on a release without the
+class, a genuine `AttributeError` from inside the flow is reported as a
+timeout. It fails closed — no token, no service — so it is a wrong sentence,
+not a wrong state. Raising the pin to the release that introduced the class
+would remove it; that is a dependency decision and is filed (GCH-A11), not
+taken here.
+
+### GCH-M2.7 — a poll that cannot be scheduled is reported
+
+`_schedule_create_poll` swallowed its own failure and asserted a cause it had
+not checked ("the dialog is gone"). `_poll_create` is the only thing that
+re-enables the Create button, so losing the schedule with the dialog still
+open left it disabled with no code path able to revive it.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M2.7 | a schedule that raises re-enables the button and says so | `test_calendar_dialog_worker.py::test_gchm27_a_poll_that_cannot_be_scheduled_gives_the_button_back` |
+
+### GCH-M3.6 — one create per item, across dialogs
+
+`_create_running` is per dialog instance, and D4 allows closing the dialog
+mid-create. So: Create, cancel while the worker sits in a consent, reopen the
+item, Create again — two workers, two `create_event` calls, and
+`_new_event_id` mints a fresh id per call, so the insert-idempotency guard
+does not dedupe across them. Two events, two links, one item.
+
+The claim is a module-level set under a lock keyed on `(database path, item
+id)`, taken on the Tk thread before the worker exists so the second Create can
+be refused by something that can say so, and released in the worker's
+`finally`. The shape is `plan.py`'s `_claim_export`, which names the same
+hazard for day exports; this dialog took that module's worker and poll and
+left the claim behind.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.6 | a second create for the same item is refused, with no worker started and no call to the calendar | `test_calendar_dialog_worker.py::test_gchm36_a_second_dialog_cannot_create_the_same_event` |
+| GCH-M3.6a | the slot is per item and per database, and comes back when the create finishes | `test_calendar_item_events.py::test_gchm36_a_second_claim_on_the_same_item_is_refused`, `::test_gchm36a_the_slot_is_per_item_and_per_database`, `test_calendar_dialog_worker.py::test_gchm36a_the_slot_comes_back_when_the_create_finishes` |
+| GCH-M3.6b | a create that never starts a worker gives the slot back | `test_calendar_item_events.py::test_gchm36b_the_context_manager_gives_the_slot_back_on_a_failure`, `test_calendar_dialog_worker.py::test_gchm36b_a_refused_create_does_not_consume_the_slot` |
+
+### GCH-M3.7 — Google has the event and this database does not
+
+`create_event_for_item` did three effects in sequence with no transaction: the
+remote insert, the `ItemLink`, the item's flags. A failure in either write
+reached the dialog as "Unexpected error", which says nothing about the event
+that now exists, so the user retried and booked the meeting twice. The batch's
+own `test_gchm33` could not catch it: its client raises on entry, so nothing
+had been written and every assertion passed over the bug.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.7 | a write that fails after the insert raises `EventRecordFailed`, carrying the link and saying not to retry | `test_calendar_item_events.py::test_gchm37_a_write_that_fails_after_the_event_says_do_not_retry` |
+| GCH-M3.7a | the link and the flags are one transaction, so neither is left without the other | `::test_gchm37a_a_half_written_record_is_rolled_back` |
+
+`EventLinkMissing` — an event created with no `htmlLink` — is still the one
+half-done state with no record written and no link to show; that is GCH-A7 and
+is unchanged.
+
+### GCH-M3.8 — a create that lands after the dialog closed
+
+The regression this batch introduced. Before the thread move the Tk thread was
+inside `create_event`, so `wait_window()` could not return until the dialog
+had set `result` and the editor had re-synced its widgets. Now the dialog can
+close with `result` still None while the worker runs on; the worker writes
+`is_meeting` true, and `build_item_from_form` (`item_editor_form.py:64`)
+writes the editor's stale `is_meeting_var` — false — on the next Save. The row
+ends with a `google_calendar` link, a populated `meeting_start_time`, and
+`is_meeting` 0, and the new link stays invisible until the editor is reopened.
+
+Two changes close it. The poll is scheduled on the parent rather than on the
+dialog, and `destroy` no longer cancels it — **a reversal of this batch's
+first version**, where cancelling it was what lost the news. And the dialog
+takes an `on_create_finished(url, message)` callback, which the item editor
+answers by re-reading the row and re-syncing the widgets through one method
+both paths now share.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.8 | the poll outlives the dialog, is hosted on the parent, and reports a landed create to the opener | `test_calendar_dialog_worker.py::test_gchm38_a_create_landing_after_the_close_reaches_the_opener`, `::test_gchm35b_destroy_leaves_the_poll_running`, `::test_gchm35c_the_poll_is_scheduled_on_the_parent` |
+| GCH-M3.8a | a failure that lands after the close reaches the opener too, and touches no widget of the closed dialog | `::test_gchm38a_a_failure_after_the_close_reaches_the_opener_too`, `::test_gchm35a_the_poll_of_a_closed_dialog_touches_no_widget` |
+| GCH-M3.8b | the editor re-reads the row, re-syncs the checkbox and the time, shows a landed failure, and writes to nothing when it is closed or the row is gone | `test_item_editor_calendar_landing.py::test_gchm38a_a_landed_create_refreshes_the_editor`, `::test_gchm38b_a_landed_failure_reaches_the_error_label`, `::test_gchm38c_a_closed_editor_is_not_written_to`, `::test_gchm38d_a_deleted_row_is_reported_not_assumed` |
+
+### Found by the sweep, filed rather than fixed
+
+`GCH-A9` (the Gmail consent has a ceiling but no `allow_interactive`, so an
+unattended run opens a browser and burns the ceiling), `GCH-A10` (every Create
+runs the whole migration pass on a fresh worker connection, with SQLite's
+5-second lock default) and `GCH-A11` (the `google-auth-oauthlib` floor). All
+three are in `BACKLOG.md` with their reasons. None is a regression from this
+batch: A9 and A10 are improvements that stopped at the edge of the approved
+scope, and A11 is a dependency decision.

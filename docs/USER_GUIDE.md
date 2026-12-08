@@ -1562,8 +1562,20 @@ was bounded, an interrupted sign-in froze every window in the app until it was
 force-quit.
 
 **Cancel stays available while a create is running**, and it does not abandon
-the event: if Google has already accepted it, the link is still written and
-shows on the item's Links tab the next time you open the item.
+the event: if Google has already accepted it, the link is still written, and
+the item editor behind the dialog updates itself — the Scheduled Meeting box
+and the meeting time catch up on their own when the create lands, so a later
+Save does not undo them.
+
+Two other things the dialog will tell you:
+
+- **"A calendar event for this item is already being created"** — you cancelled
+  a create that was still waiting on the sign-in, and started another. Only one
+  runs per item at a time, because two would put the same meeting on your
+  calendar twice.
+- **"The event was created in Google Calendar, but this app could not record
+  it"** — rare, and it names the link. The meeting is on your calendar; do not
+  create it again. The item simply has no link to it.
 
 ---
 

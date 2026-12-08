@@ -112,6 +112,51 @@ own.
 **Priority:** Low
 **Effort:** Low
 
+### GCH-A9 — the Gmail consent is bounded but still unattended (medium)
+
+`gmail_importer._consent` now has a ceiling, but no equivalent of the
+calendar's `allow_interactive=False`. `tools/import_gmd_from_gmail.py` →
+`import_labeled_emails` → `_load_creds` → `_consent`, so a scheduled run with
+an expired, unrefreshable token opens a browser nobody is watching and burns
+180 seconds per invocation before raising. The calendar refuses before the
+client is built (`google_calendar.py:513`, `plan.py:1902`); the importer
+should too. Found by the pre-push sweep, 2026-12-08. Bounded is better than
+the unbounded wait it replaced, so this is work that stopped at the edge of
+the approved scope, not a regression.
+
+**Priority:** Medium
+**Effort:** Low (one flag, one refusal at the tool entry point)
+
+### GCH-A10 — every worker connection re-runs the migration pass (medium)
+
+`DatabaseManager(db_path=...)` runs `initialize_schema` → `_run_migrations` →
+`run_weekly_tactic_migrations`, both once-per-guards being per-`Database`
+instance, so a fresh instance runs the whole pass as writes. `sqlite3.connect`
+passes no `timeout=`, so the ceiling is SQLite's 5-second default, and the
+database is not in WAL. Class behaviour — `calendar_exporter.py:374`,
+`calendar_importer.py:135`, `calendar_commitments.py:391` and
+`calendar_commitment_edits.py:329` all do the same — but the item dialog's
+Create is the first one a user hits repeatedly. Found by the pre-push sweep,
+2026-12-08. An explicit `timeout=` on connect, or a worker path that skips
+migrations on a database the running app has already migrated.
+
+**Priority:** Medium
+**Effort:** Medium (it touches `database.py`, so it is its own batch)
+
+### GCH-A11 — the `google-auth-oauthlib` floor predates `WSGITimeoutError` (low)
+
+`requirements.txt` pins `>=1.2.0`; the class the timeout handler names is
+newer, which is why `google_calendar.py:28-37` aliases it to `AttributeError`.
+On such a release a genuine `AttributeError` from inside the flow is reported
+as a timed-out consent. It fails closed — no token, no service — so it is a
+wrong sentence, not a wrong state, and GCH-M1.6 now proves the arm behaves.
+Raising the floor to the release that introduced the class would let the
+fallback be deleted. A dependency decision, so it is the user's: not taken in
+the GCH batch, where it was noticed.
+
+**Priority:** Low
+**Effort:** Low (one pin, one `try`/`except` deleted, one test retired)
+
 ## Outstanding — the GCH manual walk (filed 2026-12-08)
 
 The seven steps in `docs/spec_2026-12-07_calendar_oauth_hang.md#5-manual-walk`

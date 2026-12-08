@@ -23,7 +23,15 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   block the interface for minutes with no way to cancel (`GCH-M2`). Cancel stays
   available during a create and no longer risks the event: the worker writes the
   link through its own database connection, so an event Google has accepted is
-  recorded whether or not the dialog is still open (`GCH-M3`).
+  recorded whether or not the dialog is still open, and the item editor behind
+  it catches up on its own when the create lands rather than writing a stale
+  Scheduled Meeting box back over it (`GCH-M3`).
+- **Only one calendar event is created per item at a time.** Cancelling a create
+  that was still waiting on the sign-in and starting another used to put the
+  same meeting on the calendar twice; the second is now refused with a sentence
+  saying why (`GCH-M3.6`). And a create that Google accepted but this app could
+  not record now says so, with the link, and tells you not to retry, instead of
+  reporting a flat failure over an event that exists (`GCH-M3.7`).
 - **The Gmail importer's calls had no socket timeout at all**, so a half-open
   connection hung the importer thread and the scheduled run with no ceiling. Its
   service is now built on a timed-out transport, and both of its sign-in paths
