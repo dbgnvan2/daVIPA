@@ -37,8 +37,48 @@ from typing import Any, Dict, List, Optional
 
 from .db_manager import DatabaseManager
 from .models import ItemLink
+from .paths import app_data_dir_path
 
-logger = logging.getLogger(__name__)
+#: One owner of the calendar-event logger, in the shape every other logger in
+#: this application takes.
+#:
+#: Purpose: GCH-M3.12 -- the application configures no root handler, so a bare
+#:          ``logging.getLogger(__name__)`` discards INFO outright and sends
+#:          ERROR to ``logging.lastResort``, which is stderr: nowhere at all in
+#:          a packaged .app. GCH-M3.11's whole claim is that an event Google
+#:          accepted and this database did not record survives every teardown
+#:          path, and a record with no handler survives nothing.
+#: Tests:   tests/test_calendar_item_events.py::test_gchm312_the_logger_writes_somewhere_that_outlives_the_process
+LOGGER_NAME = "getmoredone.calendar_events"
+LOG_FILENAME = "calendar_events.log"
+
+
+def get_calendar_event_logger() -> logging.Logger:
+    """The calendar-event logger, with its file handler attached.
+
+    Idempotent -- a logger that already has handlers is returned untouched.
+    Falls back to a stream if the log file cannot be opened, because a
+    read-only data directory must not stop a create, and ``propagate`` has to
+    be turned off either way: left True with no root handler, ``lastResort``
+    would drop the INFO line this exists to keep.
+    """
+    logger = logging.getLogger(LOGGER_NAME)
+    if logger.handlers:
+        return logger
+
+    logger.setLevel(logging.INFO)
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    try:
+        handler = logging.FileHandler(
+            app_data_dir_path() / LOG_FILENAME, encoding="utf-8"
+        )
+    except OSError:
+        handler = logging.StreamHandler()
+    handler.setFormatter(formatter)
+    logger.addHandler(handler)
+    logger.propagate = False
+    return logger
+
 
 #: How hard to try to write the record for an event Google has already
 #: accepted, before giving up and telling the user it exists unrecorded.
@@ -303,7 +343,7 @@ def create_event_for_item(
         # the user through a chain of Tk widgets, and every one of them can be
         # torn down by the time it lands. The log is the durable record that
         # an event exists which this database does not know about (P2).
-        logger.error(
+        get_calendar_event_logger().error(
             "calendar event created but not recorded: item=%s url=%s: %s",
             request.item_id, url, last_error,
         )

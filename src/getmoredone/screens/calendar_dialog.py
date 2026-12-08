@@ -4,16 +4,14 @@ Dialog for creating Google Calendar events linked to action items.
 
 import customtkinter as ctk
 import gc
-import logging
 import threading
 from datetime import datetime, timedelta, date
 from typing import Optional, TYPE_CHECKING
 
 from ..app_settings import AppSettings
+from ..calendar_item_events import get_calendar_event_logger
 from ..date_utils import increment_date
 from ..theme import button_style, status_text_color
-
-logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..db_manager import DatabaseManager
@@ -455,18 +453,18 @@ class CalendarEventDialog(ctk.CTkToplevel):
                     # chain of widgets, every one of which can be torn down
                     # before the sentence is read. The log is the only record
                     # of the event that survives that (P2).
-                    logger.info(
+                    get_calendar_event_logger().info(
                         "calendar event created for item=%s: %s",
                         self.item_id, outcome.url,
                     )
                 except FileNotFoundError as error:
-                    logger.error(
+                    get_calendar_event_logger().error(
                         "calendar create failed for item=%s: %s",
                         self.item_id, error,
                     )
                     self._create_result = ("error", str(error))
                 except RuntimeError as error:
-                    logger.error(
+                    get_calendar_event_logger().error(
                         "calendar create failed for item=%s: %s",
                         self.item_id, error,
                     )
@@ -479,7 +477,7 @@ class CalendarEventDialog(ctk.CTkToplevel):
                 except Exception as error:  # noqa: BLE001 - P15: the worker has
                     # a top-level guard, or a failure here is a silent no-op
                     # with a button that never comes back.
-                    logger.exception(
+                    get_calendar_event_logger().exception(
                         "calendar create failed for item=%s", self.item_id
                     )
                     self._create_result = ("error", f"Unexpected error: {error}")
@@ -654,7 +652,7 @@ class CalendarEventDialog(ctk.CTkToplevel):
             # Swallowed, because a create that has already happened must not
             # be reported as a failure by a reporting bug -- but logged, so a
             # real defect in the opener is not invisible (P2).
-            logger.exception(
+            get_calendar_event_logger().exception(
                 "the calendar create result could not be handed to the opener"
             )
 
