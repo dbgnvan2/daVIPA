@@ -2086,26 +2086,66 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         # unsaved choice is honoured); None when no Work Block is set.
         from .calendar_dialog import CalendarEventDialog
         default_duration = SchedulingOptions.parse_work_block(self.work_block_var.get())
-        dialog = CalendarEventDialog(self, self.db_manager, self.item_id,
-                                     default_duration_minutes=default_duration)
+        dialog = CalendarEventDialog(
+            self, self.db_manager, self.item_id,
+            default_duration_minutes=default_duration,
+            # A create the user closed the dialog on still lands, and this is
+            # how it reaches this editor (GCH-M3.8). Without it the copy below
+            # stayed as it was loaded and the next Save wrote ``is_meeting``
+            # false over the worker's write.
+            on_create_finished=self.calendar_event_landed,
+        )
         dialog.wait_window()
 
         # Refresh item data and notes display to show the new calendar link
         if dialog.result:
-            # Reload the item to get updated is_meeting and meeting_start_time
-            self.item = self.db_manager.get_action_item(self.item_id)
-            if self.item is None:
-                self.error_label.configure(
-                    text="Error: this item no longer exists — it was deleted elsewhere")
+            self.refresh_after_calendar_event()
+
+    def calendar_event_landed(self, url=None, message=None):
+        """A create that finished after the dialog closed.
+
+        Purpose: GCH-M3.8 -- the editor's copy of the item must not outlive
+                 the row it was read from.
+        Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+        Tests:   tests/test_item_editor_calendar_landing.py::test_gchm38a_a_landed_create_refreshes_the_editor
+
+        Called from the calendar dialog's poll, on the Tk thread, after that
+        dialog has been destroyed. Guarded on this editor still existing: the
+        user may have closed it too, and then there is nothing to refresh and
+        nothing to tell.
+        """
+        try:
+            if not self.winfo_exists():
                 return
-            # Update the is_meeting checkbox to reflect the change
-            self.is_meeting_var.set(self.item.is_meeting)
-            # Update the meeting time display
-            if self.item.meeting_start_time:
-                meeting_display = self.item.meeting_start_time[:16].replace(
-                    'T', ' ')
-                self.meeting_time_label.configure(text=meeting_display)
-            else:
-                self.meeting_time_label.configure(text="Not scheduled")
-            # Refresh notes/links display
-            self.load_notes()
+        except Exception:  # noqa: BLE001 - a dead interpreter counts as gone
+            return
+
+        if url:
+            self.refresh_after_calendar_event()
+        elif message:
+            self.error_label.configure(text=message)
+
+    def refresh_after_calendar_event(self):
+        """Re-read the item and re-sync the widgets a create changed.
+
+        One method because two paths need it: the dialog that closed itself on
+        a success, and a create that landed after the user closed the dialog.
+        Two copies drifted in exactly this way once already (BP3).
+        """
+        # Reload the item to get updated is_meeting and meeting_start_time
+        self.item = self.db_manager.get_action_item(self.item_id)
+        if self.item is None:
+            self.error_label.configure(
+                text="Error: this item no longer exists — it was deleted elsewhere")
+            return
+        # Update the is_meeting checkbox to reflect the change
+        self.is_meeting_var.set(self.item.is_meeting)
+        # Update the meeting time display
+        if self.item.meeting_start_time:
+            meeting_display = self.item.meeting_start_time[:16].replace(
+                'T', ' ')
+            self.meeting_time_label.configure(text=meeting_display)
+        else:
+            self.meeting_time_label.configure(text="Not scheduled")
+        # Refresh notes/links display
+        self.load_notes()
