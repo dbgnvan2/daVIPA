@@ -7,6 +7,8 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-08
+
 ### Fixed — an interrupted calendar sign-in no longer freezes the app (2026-12-08)
 
 - **Adding a calendar event to an item could hang the whole application.** The
@@ -2009,7 +2011,8 @@ published release.
 - No auto-update. New versions are downloaded manually.
 - No bundled music. Point Settings at a folder of your own.
 
-[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.9...HEAD
+[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.10...HEAD
+[0.3.10]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.6...v0.3.7
