@@ -7,6 +7,8 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-07
+
 ### Added — a calendar on the date editors (2026-12-07)
 
 - **The Edit Start Date and Edit Due Date editors have a 📅 button.** It opens a
@@ -1926,7 +1928,9 @@ published release.
 - No auto-update. New versions are downloaded manually.
 - No bundled music. Point Settings at a folder of your own.
 
-[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.8...HEAD
+[0.3.8]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.7...v0.3.8
+[0.3.7]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.2...v0.3.4
