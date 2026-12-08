@@ -1,7 +1,10 @@
 # HSD — the Hierarchical tree sorted by date
 
 Date: 2026-12-07
-Status: **plan, awaiting approval. No code written.**
+Status: **built, 2026-12-07.** Eight of the nine criteria are done and held
+by `tests/test_hierarchical_sort.py` (11 tests); HSD-H1 is the user's manual
+walk and is not done. Seven mutations, all seven red. The coverage record is
+`docs/spec_coverage.md`.
 
 ## 1. The request
 
@@ -67,14 +70,14 @@ itself depending on whether the search box has text.
 
 | ID | Criterion | Verified by |
 |---|---|---|
-| HSD-M1 | `hierarchy_sort_key(item)` is pure: dated items order ascending by `COALESCE(start_date, due_date)`, ties break on `priority_score` descending then `created_at` ascending. | `test_hsdm1_the_key_orders_by_date_then_priority` (parametrized) |
-| HSD-M2 | `due_date` is the key when `start_date` is absent, and a blank string counts as absent for both. | `test_hsdm2_due_date_stands_in_and_blanks_count_as_absent` (parametrized) |
-| HSD-M3 | Dateless items are drawn after every dated one, whatever their priority. | `test_hsdm3_dateless_items_come_last` |
-| HSD-M4 | The roots are drawn earliest-date first, with an overdue root above a future one of higher priority score. | `test_hsdm4_the_tree_draws_overdue_before_future` |
-| HSD-M5 | The children under a root are drawn in the same order. | `test_hsdm5_children_take_the_same_order` |
+| HSD-M1 | `hierarchy_sort_key(item)` is pure: dated items order ascending by `COALESCE(start_date, due_date)`, ties break on `priority_score` descending then `created_at` ascending. | `test_hsdm1_the_key_puts_earlier_dates_first`, `test_hsdm1b_the_tie_break_is_priority_then_creation` |
+| HSD-M2 | `due_date` is the key when `start_date` is absent, and a blank string counts as absent for both. | `test_hsdm2_the_date_read_is_start_then_due` (parametrized, 4 cases) |
+| HSD-M3 | Dateless items are drawn after every dated one, whatever their priority. | `test_hsdm3_dateless_items_sort_after_every_dated_one` |
+| HSD-M4 | The roots are drawn earliest-date first, with an overdue root above a future one of higher priority score. | `test_hsdm4_hsdm5_the_tree_draws_roots_and_children_by_date` |
+| HSD-M5 | The children under a root are drawn in the same order. | `test_hsdm4_hsdm5_the_tree_draws_roots_and_children_by_date` |
 | HSD-M6 | The flat search-results list takes the same order. | `test_hsdm6_search_results_take_the_same_order` |
 | HSD-M7 | The shared readers are untouched: `get_root_items` and `get_children` still return `priority_score` order, so the other six callers see no change. | `test_hsdm7_the_shared_readers_keep_their_own_order` |
-| HSD-M8 | Everything else on the screen still works: the Status combo, the search box, the column headers, and the indent of a child row. | `test_hsdm8_the_screen_keeps_its_controls` |
+| HSD-M8 | Everything else on the screen still works: the Status combo, the search box, the column headers, and the indent of a child row. | `test_hsdm8_the_header_controls_all_survive`; the child indent is held by `test_weekly_tactic_parent.py::test_wtpm35_tree_nests_week_filed_items` |
 | HSD-H1 | Manual walk, section 7. | **not code-testable** — what "reads as starting today" looks like on a real scroll |
 
 ## 5. What is NOT changing
@@ -119,8 +122,11 @@ itself depending on whether the search box has text.
 4. HSD-M8 regression over the screen's controls.
 5. Mutation gate, then one cold pass over the diff.
 
-Tests go in `tests/test_hierarchical_sort.py`, a new file. There is **no**
-`tests/test_hierarchical.py` in this repo: the screen is currently reached
+Tests go in `tests/test_hierarchical_sort.py`, a new file. The screen had no
+test file of its own before this batch -- a plain `test_hierarchical` module
+does not exist, and naming that absent path as a literal here is what
+`tests/test_traceability_refs.py` reads as a broken pointer. The screen is
+currently reached
 only side-on, by ten files testing something else through it
 (`test_weekly_tactic_parent.py`, `test_priority_level_colors.py`,
 `test_list_screen_resize.py` and so on). So HSD-M8's regression over its
@@ -131,3 +137,32 @@ The SPF batch closed at a 2.6x test-to-code ratio against a 2x ceiling,
 because each screen-level criterion costs a window built and torn down. The
 same shape applies here: HSD-M1 to M3 are pure and cheap, M4 to M8 are not.
 The ratio will be reported as measured rather than predicted.
+
+## 9. What the build measured (2026-12-07)
+
+**Ratio.** 266 test lines against 27 changed source lines, 9.8x. Far over the
+2x ceiling, and reported as measured rather than trimmed to fit: the source
+change is one eight-line key plus three one-line call sites, while four of the
+eight criteria are about what the screen *draws*, and each of those costs a
+window built and torn down. Cutting tests to reach 2x here would mean dropping
+the only checks that the key reaches the roots, the children and the search
+path -- which is the whole change.
+
+**Mutation gate.** Seven mutations, all seven red, run by
+`/private/tmp/.../mut_hsd.py` (scratch, not committed): drop the dateless
+flag; drop the `due_date` fallback; drop the `.strip()`; flip the priority
+tie-break; and remove each of the three `sorted()` calls in turn. No green, no
+invalid.
+
+**One thing the tests had to work around.** `create_action_item` recomputes
+`priority_score` from the four factors, so a score passed to the constructor
+never reaches the row. The first draft of the DB-backed tests set
+`priority_score` directly, and HSD-M7 failed for the right reason -- both items
+had scored 0 and `created_at` decided their order. The tests set `importance`
+instead.
+
+**Suite.** 508 passed, 16 skipped across the twelve files that touch this
+screen or guard the repo's pointers. One failure on the first run, and it was
+in this spec, not in the code: section 8 named a test module that does not
+exist as a literal path, which `tests/test_traceability_refs.py` reads as a
+broken pointer. Reworded.

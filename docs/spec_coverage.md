@@ -2868,6 +2868,31 @@ other path. `test_weekly_tactic_schema.py`'s two assertions on
 `reschedule_item`'s refusal contract passed, and were true, only on the path
 the tests happened to take.
 
+## The Hierarchical tree is ordered by date (HSD, 2026-12-07)
+
+Spec: `docs/spec_2026-12-07_hierarchy_sort_by_date.md`. Tests:
+`tests/test_hierarchical_sort.py`, a new file — the screen had no test file of
+its own, only ten files reaching it side-on while testing something else.
+
+| ID | Criterion | Status | Test |
+|---|---|---|---|
+| **HSD-M1** | `hierarchy_sort_key` is pure: dated items ascending, ties on `priority_score` descending then `created_at` ascending | done | `test_hsdm1_the_key_puts_earlier_dates_first`, `test_hsdm1b_the_tie_break_is_priority_then_creation` |
+| **HSD-M2** | `due_date` is read when `start_date` is absent, and a blank or whitespace string counts as absent | done | `test_hsdm2_the_date_read_is_start_then_due` (4 cases) |
+| **HSD-M3** | dateless items are drawn after every dated one | done | `test_hsdm3_dateless_items_sort_after_every_dated_one` |
+| **HSD-M4** | the roots are drawn earliest first, an overdue root above a higher-scored future one | done | `test_hsdm4_hsdm5_the_tree_draws_roots_and_children_by_date` |
+| **HSD-M5** | the children under a root take the same order | done | same test — one window renders both levels |
+| **HSD-M6** | the flat search-results list takes the same order | done | `test_hsdm6_search_results_take_the_same_order` |
+| **HSD-M7** | `get_root_items` and `get_children` are untouched, so their other six callers see no change | done | `test_hsdm7_the_shared_readers_keep_their_own_order` |
+| **HSD-M8** | the header's Search, Status and + New Item survive; the child indent still reads | done | `test_hsdm8_the_header_controls_all_survive`, and `test_weekly_tactic_parent.py::test_wtpm35_tree_nests_week_filed_items` for the indent |
+| **HSD-H1** | the manual walk: five steps on a real scroll of the user's own hundred roots | **not done** | none — what "reads as starting today" looks like on screen is not measurable in a withdrawn window |
+
+One thing the tests had to work around, and it is worth knowing before writing
+another: `create_action_item` recomputes `priority_score` from the four
+factors, so a score passed to the constructor never reaches the row. The
+DB-backed tests set `importance` instead. A test that set `priority_score`
+directly would have passed for the wrong reason — both items scoring 0 and
+`created_at` deciding the order.
+
 ## A status filter on the Set Parent picker (SPF, 2026-12-07)
 
 Spec: `docs/spec_2026-12-07_set_parent_status_filter.md`. Tests:

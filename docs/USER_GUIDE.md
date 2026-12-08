@@ -200,6 +200,12 @@ Header controls:
 - **+ New Item** — What: Creates a new item. Why: Add tasks from the hierarchy view.
 
 Behavior:
+- **Ordered by date, earliest first.** Each level of the tree -- the roots, and
+  the children under a root -- is drawn by Start date, falling back to Due date
+  where there is no Start. Anything dated today or earlier is therefore at the
+  top, and items with no date at all come last. Items sharing a date are
+  ordered by priority score, highest first. Search results are drawn flat, in
+  the same date order.
 - Without search: shows roots and children indented. A Weekly Tactic is a root,
   with the items filed under it indented beneath it, and its row shows `(N sub)`
   counting them.

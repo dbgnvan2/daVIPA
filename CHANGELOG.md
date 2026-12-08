@@ -7,6 +7,18 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — the Hierarchical tree is ordered by date (2026-12-07)
+
+- **Each level of the tree now reads earliest date first.** The roots came
+  back in `priority_score` order, so an item starting today or earlier sat
+  wherever its score put it among a hundred roots and read as missing from the
+  view. The roots, the children under a root and the flat search results all
+  take one key now: Start date, falling back to Due date, with dateless items
+  last and priority breaking ties (`HSD-M1`, `HSD-M4`, `HSD-M6`). No filter
+  changed -- every item the view drew before, it still draws.
+- `get_root_items` and `get_children` are untouched, so the other six screens
+  reading them see no change (`HSD-M7`).
+
 ### Added — a status filter on the Set Parent picker (2026-12-07)
 
 - **Set Parent now opens on open items only, and has a Status box.** The
