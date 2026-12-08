@@ -29,7 +29,11 @@ import customtkinter as ctk  # noqa: E402
 
 from conftest import withdrawn_root  # noqa: E402
 from src.getmoredone.db_manager import DatabaseManager  # noqa: E402
-from src.getmoredone.models import ActionItem, PriorityFactors  # noqa: E402
+from src.getmoredone.models import (  # noqa: E402
+    ActionItem,
+    PriorityFactors,
+    Status,
+)
 from src.getmoredone.screens.hierarchical import (  # noqa: E402
     HierarchicalScreen,
     hierarchy_sort_key,
@@ -48,7 +52,8 @@ LOW = PriorityFactors.IMPORTANCE["Low"]
 
 
 def _item(db: DatabaseManager, title: str, start_date=None, due_date=None,
-          importance: int = LOW, parent_id=None) -> ActionItem:
+          importance: int = LOW, parent_id=None,
+          status: str = Status.OPEN) -> ActionItem:
     """Create an item and return it as stored.
 
     The score is set through ``importance`` rather than ``priority_score``:
@@ -57,7 +62,7 @@ def _item(db: DatabaseManager, title: str, start_date=None, due_date=None,
     """
     item = ActionItem(who="Me", title=title, start_date=start_date,
                       due_date=due_date, importance=importance,
-                      parent_id=parent_id)
+                      parent_id=parent_id, status=status)
     return db.get_action_item(db.create_action_item(item, apply_defaults=False))
 
 
@@ -119,7 +124,9 @@ def test_hsdm2_the_date_read_is_start_then_due(start_date, due_date, expected):
     """
     item = ActionItem(who="Me", title="X", start_date=start_date,
                       due_date=due_date)
-    assert hierarchy_sort_key(item)[1] == expected
+    # The key's third element is the date itself; the two before it are the
+    # "not open" and "no date" flags (HSD-M9, HSD-M3).
+    assert hierarchy_sort_key(item)[2] == expected
 
 
 def test_hsdm3_dateless_items_sort_after_every_dated_one():
@@ -165,8 +172,7 @@ def test_hsdm4_hsdm5_the_tree_draws_roots_and_children_by_date(tmp_path):
     db = _db(tmp_path)
     root = None
     try:
-        later = _item(db, "Root later", start_date="2026-12-20",
-                      importance=HIGH)
+        _item(db, "Root later", start_date="2026-12-20", importance=HIGH)
         earlier = _item(db, "Root earlier", start_date="2026-11-30",
                         importance=LOW)
         _item(db, "Child later", start_date="2026-12-05",
@@ -180,7 +186,6 @@ def test_hsdm4_hsdm5_the_tree_draws_roots_and_children_by_date(tmp_path):
 
         assert _titles(screen) == [
             "Root earlier", "Child earlier", "Child later", "Root later"]
-        assert later.id and earlier.id  # both really were stored
     finally:
         if root is not None:
             root.destroy()
@@ -264,3 +269,91 @@ def test_hsdm8_the_header_controls_all_survive(tmp_path):
         if root is not None:
             root.destroy()
         db.db.close()
+
+
+def test_hsdm9_open_work_leads_whatever_the_dates_say(tmp_path):
+    """HSD-M9 -- a completed item never outranks an open one on ``all``.
+
+    Completed items keep the dates they had, and a finished item's dates are
+    in the past almost by definition: 740 of the 742 completed roots in the
+    live database are dated before today. A key that read the date alone put
+    every open item below every completed one -- the complaint this batch was
+    written to fix, re-created on the ``all`` filter. Found by the cold pass;
+    no test in the first draft set the Status box.
+    """
+    db = _db(tmp_path)
+    root = None
+    try:
+        _item(db, "Done long ago", start_date="2026-01-05",
+              status=Status.COMPLETED)
+        _item(db, "Canceled long ago", start_date="2026-01-06",
+              status=Status.CANCELED)
+        _item(db, "Open and later", start_date="2026-12-20")
+
+        root = withdrawn_root()
+        screen = HierarchicalScreen(root, db, _app())
+        screen.status_var.set("all")
+        screen.refresh()
+        screen.update_idletasks()
+
+        assert _titles(screen) == [
+            "Open and later", "Done long ago", "Canceled long ago"]
+    finally:
+        if root is not None:
+            root.destroy()
+        db.db.close()
+
+
+def test_hsdm9_a_completed_child_sits_below_its_open_siblings(tmp_path):
+    """HSD-M9 -- and it reaches the default ``open`` filter.
+
+    ``get_children`` takes no status filter, so a parent's child list mixes
+    statuses whatever the Status box says: 157 of the 176 children in the live
+    database are completed. A date-only key drew those above the open ones.
+    """
+    db = _db(tmp_path)
+    root = None
+    try:
+        parent = _item(db, "Parent", start_date="2026-12-10")
+        _item(db, "Done child", start_date="2026-01-05",
+              status=Status.COMPLETED, parent_id=parent.id)
+        _item(db, "Open child", start_date="2026-12-20", parent_id=parent.id)
+
+        root = withdrawn_root()
+        screen = HierarchicalScreen(root, db, _app())
+        screen.update_idletasks()
+
+        assert _titles(screen) == ["Parent", "Open child", "Done child"]
+    finally:
+        if root is not None:
+            root.destroy()
+        db.db.close()
+
+
+@pytest.mark.parametrize("bad", ["12/07/2026", "Dec 7", "2026-13-01", "next week"])
+def test_hsdm10_an_unusable_date_sorts_with_the_undated(bad):
+    """HSD-M10 -- a date that is not ISO does not pin itself to the top.
+
+    Nothing on the write path enforces the format: ``item_editor.py`` catches
+    the parse error and stores the raw entry text. ``"12/07/2026"`` sorts above
+    every ``"2026-..."`` string, so one mistyped date would have led the whole
+    tree in silence. Found by the cold pass.
+    """
+    bad_item = ActionItem(who="Me", title="Mistyped", start_date=bad)
+    dated = ActionItem(who="Me", title="Real", start_date="2026-12-20")
+    ordered = sorted([bad_item, dated], key=hierarchy_sort_key)
+    assert [i.title for i in ordered] == ["Real", "Mistyped"]
+
+
+def test_hsdm10_an_unusable_date_is_logged_not_swallowed(caplog):
+    """HSD-M10 -- and it says so, naming the item (P2/P9).
+
+    A row quietly sorted somewhere other than where its date says is exactly
+    the silent drop the standards forbid.
+    """
+    item = ActionItem(who="Me", title="Mistyped", start_date="12/07/2026")
+    item.id = "ITEM-42"
+    with caplog.at_level("WARNING"):
+        hierarchy_sort_key(item)
+    assert "ITEM-42" in caplog.text
+    assert "12/07/2026" in caplog.text
