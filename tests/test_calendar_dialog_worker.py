@@ -15,6 +15,7 @@ else in this suite.
 
 from __future__ import annotations
 
+import logging
 import threading
 import tkinter
 from datetime import datetime
@@ -31,6 +32,28 @@ from src.getmoredone.screens.calendar_dialog import (
     CalendarEventDialog,
     missing_credentials_message,
 )
+
+
+@pytest.fixture(autouse=True)
+def calendar_log(tmp_path, monkeypatch):
+    """The real calendar-event logger, writing into ``tmp_path``.
+
+    Autouse, as in ``test_calendar_item_events.py`` and for the same two
+    reasons: the file-based assertions need somewhere to read, and no test may
+    drop ``calendar_events.log`` into the user's real application data folder.
+    """
+    monkeypatch.setattr(cie, "app_data_dir_path", lambda: tmp_path)
+    logger = logging.getLogger(cie.LOGGER_NAME)
+    saved, propagated = list(logger.handlers), logger.propagate
+    for handler in saved:
+        logger.removeHandler(handler)
+    yield tmp_path / cie.LOG_FILENAME
+    for handler in list(logger.handlers):
+        handler.close()
+        logger.removeHandler(handler)
+    for handler in saved:
+        logger.addHandler(handler)
+    logger.propagate = propagated
 
 
 @pytest.fixture(autouse=True)
@@ -929,7 +952,7 @@ def test_gchm36c_a_widget_failure_before_the_worker_frees_the_slot(
 
 
 def test_gchm311a_the_worker_logs_the_event_it_created(
-    root, db, connected, no_browser, caplog
+    root, db, connected, no_browser, calendar_log
 ):
     """GCH-M3.11 — the URL is in the log before it is in a widget.
 
@@ -943,19 +966,24 @@ def test_gchm311a_the_worker_logs_the_event_it_created(
     dialog = _open(root, db)
     dialog.calendar_client_factory = lambda: _FakeClient()
 
-    with caplog.at_level(
-        "INFO", logger="src.getmoredone.screens.calendar_dialog"
-    ):
-        dialog.create_event()
-        dialog._create_thread.join(timeout=5)
+    dialog.create_event()
+    dialog._create_thread.join(timeout=5)
+    for handler in logging.getLogger(cie.LOGGER_NAME).handlers:
+        handler.flush()
 
-    logged = "\n".join(r.getMessage() for r in caplog.records)
+    # Read from the file, not from ``caplog``: this application configures no
+    # root handler, so a record captured by a handler the test attached says
+    # nothing about what the running app keeps.
+    assert calendar_log.exists(), "the log file the app will look in is not there"
+    logged = calendar_log.read_text(encoding="utf-8")
     assert "https://calendar.google.com/event?eid=evt-1" in logged
-    assert str(db.item_id) in logged
+    assert f"item={db.item_id}" in logged, (
+        "the record does not say which item the event belongs to"
+    )
 
 
 def test_gchm311b_a_broken_opener_is_logged_rather_than_swallowed(
-    root, db, connected, no_browser, caplog
+    root, db, connected, no_browser, calendar_log
 ):
     """GCH-M3.11 — the callback's own bugs are not invisible.
 
@@ -977,16 +1005,53 @@ def test_gchm311b_a_broken_opener_is_logged_rather_than_swallowed(
     dialog = _open(root, db, on_create_finished=broken)
     dialog.calendar_client_factory = lambda: _FakeClient()
 
-    with caplog.at_level(
-        "ERROR", logger="src.getmoredone.screens.calendar_dialog"
-    ):
-        dialog.create_event()
-        dialog._create_thread.join(timeout=5)
-        dialog.destroy()
-        dialog._poll_create()
+    dialog.create_event()
+    dialog._create_thread.join(timeout=5)
+    dialog.destroy()
+    dialog._poll_create()
+    for handler in logging.getLogger(cie.LOGGER_NAME).handlers:
+        handler.flush()
 
-    logged = "\n".join(r.getMessage() for r in caplog.records)
+    logged = calendar_log.read_text(encoding="utf-8")
     assert "could not be handed to the opener" in logged
-    assert any(r.exc_info for r in caplog.records), (
-        "the traceback that names the opener's bug was not recorded"
+    assert "the editor lost its label" in logged, (
+        "the traceback that names the opener's own bug was not recorded"
     )
+
+
+def test_gchm36d_a_refused_create_leaves_the_holders_slot_alone(
+    root, db, connected
+):
+    """GCH-M3.6 — the refusal must not free the claim it was refused by.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    The other half of the ``claimed`` flag, and the one with teeth. Drop it —
+    release on ``not started`` alone — and the suite stays green while the
+    refused Create hands the slot back to nobody: ``release_item_event`` uses
+    ``set.discard``, so the wrong release says nothing. The next press then
+    starts a second worker over the first, which is the double booking
+    GCH-M3.6 exists to prevent. Asserted by pressing twice.
+    """
+    path = db.db.db_path
+    assert cie.claim_item_event(path, db.item_id) is True, "the holder's claim"
+
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+    dialog.create_event()
+
+    assert dialog.error_label.cget("text") == already_running_message()
+    assert getattr(dialog, "_create_thread", None) is None
+    assert cie.item_event_in_flight(path, db.item_id), (
+        "the refusal released the claim it was refused by"
+    )
+
+    # And again: the second press must be refused for the same reason, which
+    # is what the holder's claim is for.
+    second = _open(root, db)
+    second.calendar_client_factory = lambda: _FakeClient()
+    second.create_event()
+
+    assert second.error_label.cget("text") == already_running_message()
+    assert getattr(second, "_create_thread", None) is None

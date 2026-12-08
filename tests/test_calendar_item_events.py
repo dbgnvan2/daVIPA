@@ -13,12 +13,14 @@ default path is the user's real one, and ``__init__`` runs migrations.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from datetime import datetime
 
 import pytest
 
 from src.getmoredone import calendar_item_events as cie
+from src.getmoredone import database
 from src.getmoredone.calendar_item_events import (
     EventLinkMissing,
     EventRecordFailed,
@@ -274,6 +276,30 @@ def test_gchm34_the_worker_owns_its_connection(db_path, monkeypatch):
 
 
 # --- GCH-M3.6 — one create per item at a time -------------------------------
+
+
+@pytest.fixture(autouse=True)
+def calendar_log(tmp_path, monkeypatch):
+    """The real calendar-event logger, writing into ``tmp_path``.
+
+    Autouse, and it yields the log file's path. Two jobs: it gives the
+    file-based assertions somewhere to read, and it keeps every test in this
+    file out of the user's real application data folder, which is where
+    ``get_calendar_event_logger`` would otherwise put ``calendar_events.log``.
+    The logger is process-wide state, so its handlers are saved and restored.
+    """
+    monkeypatch.setattr(cie, "app_data_dir_path", lambda: tmp_path)
+    logger = logging.getLogger(cie.LOGGER_NAME)
+    saved, propagated = list(logger.handlers), logger.propagate
+    for handler in saved:
+        logger.removeHandler(handler)
+    yield tmp_path / cie.LOG_FILENAME
+    for handler in list(logger.handlers):
+        handler.close()
+        logger.removeHandler(handler)
+    for handler in saved:
+        logger.addHandler(handler)
+    logger.propagate = propagated
 
 
 @pytest.fixture(autouse=True)
@@ -603,7 +629,7 @@ def test_gchm310_a_concurrent_edit_is_not_reverted(db_path, monkeypatch):
 
 
 def test_gchm311_an_event_that_could_not_be_recorded_is_logged(
-    db_path, monkeypatch, caplog
+    db_path, monkeypatch, calendar_log
 ):
     """GCH-M3.11 — the URL reaches the log, not only a label.
 
@@ -622,13 +648,127 @@ def test_gchm311_an_event_that_could_not_be_recorded_is_logged(
         lambda db_path=None: _FailingLinkDb(real(db_path=db_path)),
     )
 
-    with caplog.at_level("ERROR",
-                         logger="src.getmoredone.calendar_item_events"):
-        with pytest.raises(EventRecordFailed):
-            create_event_for_item(
-                _request(item_id), client=_FakeClient(), db_path=path
-            )
+    with pytest.raises(EventRecordFailed):
+        create_event_for_item(
+            _request(item_id), client=_FakeClient(), db_path=path
+        )
 
-    logged = "\n".join(r.getMessage() for r in caplog.records)
+    # The file, not ``caplog``: a captured record proves only that the call was
+    # made. This application configures no root handler, so a logger without
+    # one of its own drops the line in the running app — and the whole claim
+    # here is that something survives the process.
+    assert calendar_log.exists(), "the log file the app will look in is not there"
+    logged = calendar_log.read_text(encoding="utf-8")
     assert "https://calendar.google.com/event?eid=evt-1" in logged
-    assert str(item_id) in logged
+    assert f"item={item_id}" in logged, (
+        "the record does not say which item the orphan event belongs to"
+    )
+
+
+# --- GCH-M3.12 — the logger has a handler that outlives the process --------
+
+
+def test_gchm312_the_logger_writes_somewhere_that_outlives_the_process(
+    tmp_path, monkeypatch
+):
+    """GCH-M3.12 — the record goes to a file, on its own, with no root config.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    Found by running the real thing rather than the suite: ``run.py`` and
+    ``app.py`` configure no logging at all, so GCH-M3.11's first version —
+    ``logging.getLogger(__name__)`` — discarded its INFO line at the root's
+    default level and sent its ERROR line to ``logging.lastResort``, which is
+    stderr and is nowhere in a packaged ``.app``. Asserted with the root
+    deliberately left bare and ``propagate`` required False, because a logger
+    that needs a root handler is a logger this application does not have.
+    """
+    monkeypatch.setattr(cie, "app_data_dir_path", lambda: tmp_path)
+    logger = logging.getLogger(cie.LOGGER_NAME)
+    saved, propagated = list(logger.handlers), logger.propagate
+    for handler in saved:
+        logger.removeHandler(handler)
+    try:
+        built = cie.get_calendar_event_logger()
+
+        assert built.handlers, "no handler: every record is discarded"
+        assert built.propagate is False, (
+            "propagation is the root's job, and this app has no root handler"
+        )
+        assert built.level == logging.INFO
+
+        built.info("a created event")
+        for handler in built.handlers:
+            handler.flush()
+
+        written = tmp_path / cie.LOG_FILENAME
+        assert written.exists()
+        assert "a created event" in written.read_text(encoding="utf-8")
+
+        assert cie.get_calendar_event_logger() is built, "not idempotent"
+        assert len(built.handlers) == 1, "a second call added a second handler"
+    finally:
+        for handler in list(logger.handlers):
+            handler.close()
+            logger.removeHandler(handler)
+        for handler in saved:
+            logger.addHandler(handler)
+        logger.propagate = propagated
+
+
+# --- GCH-M3.9c — the lock at the commit, where a retry could duplicate -----
+
+
+def test_gchm39c_a_lock_at_the_commit_does_not_duplicate_the_link(
+    db_path, monkeypatch
+):
+    """GCH-M3.9 — retried from the far end of the block, still one link.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    The other lock tests fail the first write, where a retry is trivially
+    safe. The lock the running app actually causes surfaces at
+    ``force_commit`` (``db_manager.py``'s ``else`` arm), after the insert and
+    the update have run — the one shape where retrying could leave two
+    ``google_calendar`` links on the item. ``transaction`` rolls back before
+    re-raising, which is what makes the retry safe; this is the test that says
+    so out loud.
+    """
+    path, item_id = db_path
+    real_force = database._DeferredCommitConnection.force_commit
+    state = {"armed": False, "remaining": 2, "commits": 0}
+
+    def flaky(self):
+        if not state["armed"]:
+            return real_force(self)
+        state["commits"] += 1
+        if state["remaining"] > 0:
+            state["remaining"] -= 1
+            raise sqlite3.OperationalError("database is locked")
+        return real_force(self)
+
+    monkeypatch.setattr(
+        database._DeferredCommitConnection, "force_commit", flaky
+    )
+    monkeypatch.setattr(cie.time, "sleep", lambda s: None)
+
+    class _ArmingClient(_FakeClient):
+        def create_event(self, **kwargs):
+            # Armed here, not in the fixture: the worker's own
+            # ``DatabaseManager`` runs the migration pass first, and those
+            # commits are not what this test is about.
+            state["armed"] = True
+            return super().create_event(**kwargs)
+
+    outcome = create_event_for_item(
+        _request(item_id), client=_ArmingClient(), db_path=path
+    )
+    state["armed"] = False
+
+    assert state["commits"] == 3, "the commit was not retried"
+    item, links = _read(path, item_id)
+    assert len(links) == 1, "the retry left a second calendar link"
+    assert links[0].url == outcome.url
+    assert item.is_meeting is True
