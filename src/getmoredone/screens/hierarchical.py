@@ -30,6 +30,30 @@ from .item_list_columns import ItemListLayout, TextColumn, ToolbarWrap
 # Each tree level indents its title this far, inside the title column.
 INDENT_PX = 30
 
+
+def hierarchy_sort_key(item: ActionItem):
+    """Order one tree level by date, earliest first, dateless last.
+
+    Purpose: HSD -- the tree drew its roots in ``priority_score`` order, so an
+             item dated today or earlier sat wherever its score put it among a
+             hundred roots and read as missing.
+    Spec:    docs/spec_2026-12-07_hierarchy_sort_by_date.md
+    Tests:   tests/test_hierarchical_sort.py
+
+    The date read is ``start_date``, falling back to ``due_date``; a blank
+    string counts as unset, as ``NULL`` does. Dates are stored zero-padded
+    ``YYYY-MM-DD`` text, so they compare correctly as strings -- the same
+    assumption ``models.py`` already makes. The tie-break is the order the two
+    readers used before this change, so items sharing a date do not move.
+
+    The sort is applied here and not in ``get_root_items`` or ``get_children``:
+    ``get_children`` has seven callers in ``src/``, and re-ordering its SQL
+    would change six screens that did not ask for it.
+    """
+    when = (item.start_date or "").strip() or (item.due_date or "").strip()
+    return (when == "", when, -(item.priority_score or 0), item.created_at or "")
+
+
 if TYPE_CHECKING:
     from ..db_manager import DatabaseManager
     from ..app import GetMoreDoneApp
@@ -204,12 +228,15 @@ class HierarchicalScreen(StatusNoticeMixin, ctk.CTkFrame):
             if status_filter:
                 all_items = [
                     item for item in all_items if item.status == status_filter]
-            # For search results, show all matching items (not just roots)
-            root_items = all_items
+            # For search results, show all matching items (not just roots),
+            # in the same date order the tree uses (HSD-M6).
+            root_items = sorted(all_items, key=hierarchy_sort_key)
         else:
-            # Get root items (items with no parent)
-            root_items = self.db_manager.get_root_items(
-                status_filter=status_filter)
+            # Get root items (items with no parent), earliest date first
+            # rather than the reader's score order (HSD-M4).
+            root_items = sorted(
+                self.db_manager.get_root_items(status_filter=status_filter),
+                key=hierarchy_sort_key)
 
         if not root_items:
             label = ctk.CTkLabel(
@@ -253,8 +280,9 @@ class HierarchicalScreen(StatusNoticeMixin, ctk.CTkFrame):
         item_frame.grid(row=row, column=0, sticky="ew", pady=2, padx=5)
         row += 1
 
-        # Get and display children
-        children = self.db_manager.get_children(item.id)
+        # Children in the same date order as the roots (HSD-M5).
+        children = sorted(self.db_manager.get_children(item.id),
+                          key=hierarchy_sort_key)
         for child in children:
             row = self.display_item_tree(child, row, indent_level + 1)
 
