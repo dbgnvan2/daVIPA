@@ -16,7 +16,7 @@ from ..app_settings import AppSettings
 from ..priority_levels import level_cell_fill
 from .priority_cell import build_level_cell, score_text
 from ..color_contrast import pick_text_color
-from ..models import ActionItem, ItemLink
+from ..models import ActionItem, ItemLink, Status
 from ..paths import app_data_dir_path
 from ..theme import button_style, combo_box_style, semantic_colors, status_text_color
 from .segment_color_utils import load_latest_lineage_color_maps, resolve_lineage_colors
@@ -362,6 +362,25 @@ def matches_parent_search(item: ActionItem, query: str) -> bool:
     return needle in haystack
 
 
+def matches_parent_status(item: ActionItem, choice: str) -> bool:
+    """Does ``item`` pass the Set Parent status filter set to ``choice``?
+
+    Purpose: SPF-M3 -- a member of ``Status.ALL`` matches that status exactly;
+             anything else matches every status, which is how the ``"all"``
+             sentinel is spelled.
+    Spec:    docs/spec_2026-12-07_set_parent_status_filter.md
+    Tests:   tests/test_set_parent_dialog.py
+
+    The widening fallback is SPF-D4. The only non-member the combo can produce
+    is ``"all"``, and a value that narrowed to nothing would look exactly like
+    an empty database on screen, which is the failure this dialog already had
+    once (SPD-M1). Pure, so the rule is asserted without building a window.
+    """
+    if choice in Status.ALL:
+        return item.status == choice
+    return True
+
+
 class SetParentDialog(ctk.CTkToplevel):
     """Dialog for selecting a parent item."""
 
@@ -386,6 +405,14 @@ class SetParentDialog(ctk.CTkToplevel):
         # constructor calls.
         self.search_var = ctk.StringVar()
         self.search_var.trace_add("write", lambda *_args: self.refresh())
+        # SPF-M1/M2 -- the status filter, defaulting to Open. One list,
+        # read from the model and used both for the combo's values and for
+        # the guard below (SPF-D2). A trace rather than the combo's
+        # ``command`` (SPF-D7), so the var is the one source of truth and the
+        # same idiom as the search box above.
+        self._status_choices = list(Status.ALL) + ["all"]
+        self.status_var = ctk.StringVar(value=Status.DEFAULT_VISIBLE[0])
+        self.status_var.trace_add("write", lambda *_args: self._status_changed())
 
         self.title(f"Set Parent for: {current_item_title}")
         self.geometry("900x600")
@@ -409,15 +436,9 @@ class SetParentDialog(ctk.CTkToplevel):
         header_frame = ctk.CTkFrame(self)
         header_frame.pack(fill="x", padx=10, pady=10)
 
-        ctk.CTkLabel(
-            header_frame,
-            text=f"Select Parent for: {self.current_item_title}",
-            font=ctk.CTkFont(size=16, weight="bold")
-        ).pack(side="left", padx=10, pady=10)
-
-        # SPD-M2 -- the search box. ``get_all_items`` is the whole open list,
-        # so without this the dialog is a scroll hunt once there are more than
-        # a handful of items.
+        # SPD-M2 -- the search box. ``get_all_items`` returns every item of
+        # every status, so without this the dialog is a scroll hunt once there
+        # are more than a handful.
         self.search_entry = ctk.CTkEntry(
             header_frame,
             textvariable=self.search_var,
@@ -425,6 +446,37 @@ class SetParentDialog(ctk.CTkToplevel):
             placeholder_text="Search items...",
         )
         self.search_entry.pack(side="right", padx=10, pady=10)
+
+        # SPF-M1/M2 -- the status choices come from the model, not a third
+        # hand-typed copy: all_items.py and hierarchical.py each type the
+        # vocabulary out and have already drifted apart (SPF-A1).
+        #
+        # ``readonly`` because the default state is NORMAL and the var is
+        # bound as the inner entry's textvariable, so a plain combo can be
+        # typed into: "compl" is in no vocabulary, matches every status, and
+        # leaves the box reading one thing while the list shows another
+        # (SPF-D8, the repo idiom at vision_elements.py:66).
+        self.status_combo = ctk.CTkComboBox(
+            header_frame,
+            values=self._status_choices,
+            variable=self.status_var,
+            width=120,
+            state="readonly",
+            **combo_box_style(),
+        )
+        self.status_combo.pack(side="right", padx=(10, 0), pady=10)
+        ctk.CTkLabel(header_frame, text="Status:").pack(
+            side="right", padx=(10, 5), pady=10)
+
+        # Packed last on purpose (SPF-D9): pack fills earlier-packed children
+        # first, so whoever is packed last is what a narrow header starves.
+        # With the title first, a long Immediate Step clipped the Status box
+        # off the row -- the control this change exists to add.
+        ctk.CTkLabel(
+            header_frame,
+            text=f"Select Parent for: {self.current_item_title}",
+            font=ctk.CTkFont(size=16, weight="bold")
+        ).pack(side="left", padx=10, pady=10)
 
         # Scrollable frame for item list
         self.scroll_frame = ctk.CTkScrollableFrame(self)
@@ -438,6 +490,27 @@ class SetParentDialog(ctk.CTkToplevel):
         btn_close = ctk.CTkButton(
             btn_frame, text="Cancel", command=self.destroy, width=100)
         btn_close.pack(side="right", padx=5)
+
+    def _status_changed(self):
+        """Redraw for a real choice, and ignore the dropdown's blank write.
+
+        Purpose: SPF-D7 -- ``CTkComboBox._dropdown_callback`` clears the
+                 entry's text and then inserts the chosen value, and that
+                 entry's ``textvariable`` is ``status_var``, so one selection
+                 writes the var twice: first ``""``, then the choice. Ungated,
+                 that first write rebuilds the list with no status filter at
+                 all -- the widest list the dialog can draw -- and throws it
+                 away.
+        Spec:    docs/spec_2026-12-07_set_parent_status_filter.md
+        Tests:   tests/test_set_parent_dialog.py
+
+        The combo is ``readonly``, so a value outside ``_status_choices``
+        cannot be typed in; this returns rather than redrawing for one, which
+        leaves the list as it was instead of widening it.
+        """
+        if self.status_var.get() not in self._status_choices:
+            return
+        self.refresh()
 
     def refresh(self):
         """Refresh the list of available parent items."""
@@ -459,12 +532,20 @@ class SetParentDialog(ctk.CTkToplevel):
             if item.id != self.current_item_id and item.id not in descendant_ids
         ]
 
-        # SPD-M2 -- the search box narrows the candidates. Applied here, before
-        # any row is drawn, and never to the No Parent row below: clearing the
-        # parent is an action, not a record anyone searches for.
+        # SPF-M6 -- the status filter and the search box both narrow the
+        # candidates, in Python and at one site (SPF-D3), and neither touches
+        # the No Parent row below: clearing the parent is an action, not a
+        # record anyone searches for or gives a status to.
+        status_choice = self.status_var.get()
+        status_items = [
+            item for item in available_items
+            if matches_parent_status(item, status_choice)
+        ]
+
+        # SPD-M2 -- the search box narrows what the status filter left.
         search_text = self.search_var.get().strip()
         matching_items = [
-            item for item in available_items
+            item for item in status_items
             if matches_parent_search(item, search_text)
         ]
 
@@ -515,15 +596,20 @@ class SetParentDialog(ctk.CTkToplevel):
 
         # Display each matching item.
         #
-        # SPD-M3 -- two empty states, not one. "No available parent items
-        # found" under a search box reads as "this database has nothing to
-        # pick", which is a different thing from "your text matched nothing"
-        # and sends the user looking for the wrong fault.
+        # SPD-M3/SPF-M7 -- three empty states, not one. "No available parent
+        # items found" under a search box reads as "this database has nothing
+        # to pick", which is a different thing from "your text matched
+        # nothing" and sends the user looking for the wrong fault. The status
+        # filter adds a third cause, and it is named before the search one
+        # (SPF-D5): its default is the one the user did not type, while their
+        # search text is in front of them.
         if not matching_items:
-            if available_items:
-                message = f"No items match '{search_text}'"
-            else:
+            if not available_items:
                 message = "No available parent items found"
+            elif not status_items:
+                message = f"No {status_choice} items to pick from"
+            else:
+                message = f"No items match '{search_text}'"
             ctk.CTkLabel(
                 self.scroll_frame,
                 text=message,
