@@ -439,7 +439,8 @@ buttons together instead of leaving them at a fixed size beside panes that grew.
   password changed — the button says so and comes back rather than staying
   dead. Signing in has to happen where a browser can open, which is an item's
   *Add to Calendar* dialog; the export runs in the background and will never
-  open one, so it stops and tells you instead of hanging.
+  open one, so it stops and tells you instead of hanging. The dialog's own
+  sign-in is capped at three minutes and reports when it runs out.
 
   One export per day runs at a time. Starting a second one of the same day —
   from this window or another — is refused with *"2026-11-12 is already being
@@ -1550,6 +1551,19 @@ Fields:
 Buttons:
 - **Create Calendar Event** — What: Creates the event and links it to the item. Why: Keep tasks and calendar connected.
 - **Cancel** — What: Closes dialog without changes. Why: Back out safely.
+
+The create runs in the background. The button disables itself while it works
+and the rest of the app stays usable — this is the one place in daVIPA that may
+open a browser to connect your Google account, and **the wait for that sign-in
+is capped at three minutes**. If you close the consent tab, deny access or just
+walk away, the dialog comes back with *"Google sign-in was not completed, so
+nothing was created"* and the button returns, so you can try again. Before this
+was bounded, an interrupted sign-in froze every window in the app until it was
+force-quit.
+
+**Cancel stays available while a create is running**, and it does not abandon
+the event: if Google has already accepted it, the link is still written and
+shows on the item's Links tab the next time you open the item.
 
 ---
 

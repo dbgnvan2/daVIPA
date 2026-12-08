@@ -1356,6 +1356,19 @@ project put it beyond the UI's reach, with the `Show Canceled` filter that
 brings it back, and the same failure found surviving in the item editor's
 project picker. Five known gaps are in the spec's section 5.
 
+### docs/spec_2026-12-07_calendar_oauth_hang.md
+
+The calendar sign-in that froze the application (`GCH`), specced 2026-12-07 and
+built 2026-12-08. `flow.run_local_server` was called with no `timeout_seconds`
+from the item dialog's Create button — a Tk callback — so an abandoned browser
+consent parked the event loop for the life of the process. Records the measured
+fault with file and line, the table of every Google call's thread, transport
+timeout and retry state (`GCH-F4`), the decision that a browser consent is
+opened only by an explicit gesture and every wait for one is bounded (`D1`), and
+why the dead out-of-band `input()` fallback was deleted rather than bounded
+(`GCH-F3`). Section 5 is the manual walk, which no test can cover; section 6 is
+the eight adjacent issues, now `GCH-A1` to `GCH-A8` in `BACKLOG.md`.
+
 ## Maintenance
 
 Documentation is updated:

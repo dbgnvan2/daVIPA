@@ -23,6 +23,106 @@ One batch at a time in this checkout (`CLAUDE.md`). What is here is open work:
 adjacent issues from recent batches, screen reports, the carried-forward
 features, and the long-standing bugs, requests and user stories at the end.
 
+## Adjacent issues — the calendar sign-in hang (GCH, filed 2026-12-08)
+
+Spec: `docs/spec_2026-12-07_calendar_oauth_hang.md`. Found while bounding every
+Google sign-in wait and moving the item dialog's create off the Tk thread. Each
+is real, none is the unbounded wait that batch was about, and the batch did not
+make any of them worse.
+
+### GCH-A1 — `settings_integrations.py` calls Tk from a worker thread (medium)
+
+`run_email_import_now` and `run_calendar_import_now` call
+`label.after(0, ...)` from inside their `work()` bodies
+(`settings_integrations.py:245, :254, :340, :344`). `plan.py:1938-1945`
+documents why that is unsafe — `after` enters the Tcl interpreter from a second
+thread, which wedges a process with no mainloop running and is undefined
+behaviour in one that has — and uses a Tk-thread poll instead. Both handlers
+should take that shape, as the item dialog now has.
+
+**Priority:** Medium — this is the one to do next.
+**Effort:** Medium (two handlers, the established pattern)
+
+### GCH-A2 — `gmail_importer` retries nothing (medium)
+
+`:189`, `:200`, `:267` and `_get_or_create_label_id` call `.execute()` bare, so
+one 503 or one wifi blip aborts a whole import (P5/P1). The fix is
+`google_calendar._with_retry` lifted into a helper both modules import; the
+transport timeout GCH-M1.5 added is what makes a retry terminate.
+
+**Priority:** Medium
+**Effort:** Medium
+
+### GCH-A3 — `gmail_importer` reads one page of messages (medium, P2)
+
+`:189` takes `resp["messages"]` and ignores `nextPageToken`, so a trigger label
+holding more than one page imports a prefix and reports that count as the whole
+job. A silent partial, which is the shape P2 exists for.
+
+**Priority:** Medium
+**Effort:** Low
+
+### GCH-A4 — `calendar_importer`'s event list is unretried and uncapped (low)
+
+`:109-117` loops on `nextPageToken` with no page ceiling and no retry. It
+inherits the 30s transport timeout from the manager's service and nothing else.
+
+**Priority:** Low
+**Effort:** Low
+
+### GCH-A5 — a subprocess on the Tk thread with no timeout (low)
+
+`settings_integrations.py:215` runs `tools/update_launchd_importer.py` with
+`check=False` and no `timeout=`, from a Tk callback. The script is local and
+fast, so the exposure is small, but it is the same shape as the bug this batch
+fixed.
+
+**Priority:** Low
+**Effort:** Low
+
+### GCH-A6 — `google_calendar.py` is 1,039 lines (low)
+
+Past the 700-line mark in `~/.claude/standards/file-maintainability.md`. This
+batch removed ~35 lines of dead fallback and added a constant, an exception
+and a message, so it grew by about 60 net; the sign-in half is the natural
+split.
+
+**Priority:** Low
+**Effort:** Medium
+
+### GCH-A7 — an event created without an `htmlLink` is orphaned (low)
+
+`create_event_for_item` raises `EventLinkMissing` and writes nothing, which is
+the dialog's own behaviour moved intact: the event is on the user's calendar
+with no record in the app, and a retry books it twice (P6). The honest fix is to
+read the event back by the id the insert already carries (`_new_event_id`), not
+to report and forget.
+
+**Priority:** Low
+**Effort:** Low
+
+### GCH-A8 — a token refresh is bounded only by a library default (low)
+
+`google_calendar.py:424` and `gmail_importer.py:90` call
+`creds.refresh(Request())`, which gets `google.auth`'s 120-second per-call
+default. Bounded, so not the hang — but 120 seconds is long enough to look like
+one, and it is the only Google wait in the app whose ceiling is not this repo's
+own.
+
+**Priority:** Low
+**Effort:** Low
+
+## Outstanding — the GCH manual walk (filed 2026-12-08)
+
+The seven steps in `docs/spec_2026-12-07_calendar_oauth_hang.md#5-manual-walk`
+are the part no test can cover: a real browser consent, interrupted on purpose,
+against a real Google account. The batch's status report does not claim them and
+neither does this entry.
+
+**Priority:** Medium — the fix is built, tested and reviewed, but nobody has yet
+watched a real interrupted consent come back.
+**Effort:** Low (one sitting, one account)
+
 ## Follow-ups from the Start Date modal batch (filed 2026-12-05)
 
 Spec: `docs/spec_2026-12-05_editor_start_date_modal.md`. They came out of that

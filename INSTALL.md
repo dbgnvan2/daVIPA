@@ -164,8 +164,14 @@ To enable it you need your own Google Cloud OAuth credentials:
    and the diagnostic scripts all look. The "credentials not found" message
    names the exact path it checked.
 
-The first calendar action opens a browser to authorise. If sign-in misbehaves,
-run `python3 tools/diagnose_google_auth.py` from a source checkout.
+The first calendar action opens a browser to authorise, from an item's *Add to
+Calendar* dialog. That sign-in is waited on for three minutes and no longer: an
+interrupted one (tab closed, access denied, no network) reports itself in the
+dialog and can be retried, and the app stays usable throughout. If sign-in
+misbehaves, run `python3 tools/diagnose_google_auth.py` from a source checkout.
+
+There is no copy-and-paste authorization-code fallback. It was Google's
+out-of-band flow, which Google retired for Desktop clients in 2022.
 
 ---
 

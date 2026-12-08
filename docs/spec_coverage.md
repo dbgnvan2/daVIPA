@@ -2958,3 +2958,49 @@ One measurement, taken not assumed: the top row asks for its width from the
 geometry manager rather than from arithmetic, so the fit is checked on whatever
 platform the suite runs on — the ESD-M1.3 lesson, where a 12px margin computed
 on one machine was not a margin at all.
+
+## The calendar sign-in that froze the app (GCH, 2026-12-08)
+
+Spec: `docs/spec_2026-12-07_calendar_oauth_hang.md`. Tests:
+`tests/test_calendar_oauth_bounds.py` (the bounded consent and the Gmail
+siblings), `tests/test_calendar_item_events.py` (the extracted create),
+`tests/test_calendar_dialog_worker.py` (the dialog's worker and its poll).
+Thirty-four tests, every one proved able to fail by mutating the verbatim
+original line it names.
+
+| ID | Criterion | Status | Test |
+|---|---|---|---|
+| **GCH-M1.1** | `_authenticate` passes `timeout_seconds=OAUTH_CONSENT_TIMEOUT_SECONDS` to `run_local_server`, and the value is positive | done | `test_gchm11_the_consent_wait_carries_a_timeout` |
+| **GCH-M1.2** | a consent that times out raises `ConsentNotCompleted` out of `__init__` and never reaches a console prompt | done | `test_gchm12_an_abandoned_consent_is_reported_not_waited_on`, `test_gchm12a_a_timed_out_consent_saves_no_token` |
+| **GCH-M1.3** | the manual authorization-code path is gone — an AST walk finds exactly zero calls to `input` in `google_calendar.py` | done | `test_gchm13_no_console_prompt_remains` |
+| **GCH-M1.4** | both of `gmail_importer._load_creds`'s sign-in branches wait through the same bounded `_consent` helper | done | `test_gchm14_the_gmail_consent_wait_is_bounded_on_both_paths`, `test_gchm14a_a_gmail_consent_that_times_out_is_reported`, `test_gchm14b_both_load_creds_branches_reach_the_bounded_helper` |
+| **GCH-M1.5** | the Gmail service is built on an `AuthorizedHttp` carrying `REQUEST_TIMEOUT_SECONDS`, given as `http=`, not `credentials=` | done | `test_gchm15_the_gmail_transport_carries_a_timeout` |
+| **GCH-M2.1** | pressing Create disables the Create button before anything fallible runs | done | `test_gchm21_the_button_disables_before_the_work_starts` |
+| **GCH-M2.2** | the client is built and the event created on a worker thread, never the caller's; a success closes the dialog and hands back the link | done | `test_gchm22_the_create_runs_off_the_tk_thread`, `test_gchm22a_a_created_event_closes_the_dialog_and_hands_back_the_link` |
+| **GCH-M2.3** | every pre-flight refusal re-enables the button and sets the error label with no worker started | done | `test_gchm23_each_refusal_gives_the_button_back` (4 cases), `test_gchm23a_missing_credentials_refuse_before_any_worker` |
+| **GCH-M2.4** | the worker touches no widget and calls no `after`; the poll is scheduled on the Tk thread | done | `test_gchm24_the_worker_touches_no_widget`, `test_gchm24a_the_poll_is_scheduled_on_the_tk_thread` |
+| **GCH-M2.5** | a worker that dies without a result is reported, and a result landing between the poll's two reads is not a failure | done | `test_gchm25_a_worker_that_vanishes_is_reported`, `test_gchm25a_a_result_that_lands_between_the_two_reads_is_not_a_failure` |
+| **GCH-M2.6** | a timed-out consent reaches the error label unprefixed and the dialog stays open; an ordinary failure keeps its prefix | done | `test_gchm26_an_abandoned_consent_reaches_the_error_label`, `test_gchm26a_an_ordinary_calendar_failure_keeps_its_prefix` |
+| **GCH-M3.1** | `create_event_for_item` writes one `google_calendar` `ItemLink` and sets `is_meeting` and `meeting_start_time`, asserted on the `tmp_path` row | done | `test_gchm31_the_link_and_the_meeting_flags_reach_the_database`, `test_gchm31a_the_event_body_is_the_request` |
+| **GCH-M3.2** | an event created with no `htmlLink` writes no link and reports a failure | done | `test_gchm32_a_response_without_a_link_is_a_failure` |
+| **GCH-M3.3** | a client that raises writes nothing; a deleted item refuses before an event exists | done | `test_gchm33_a_failed_create_leaves_the_item_untouched`, `test_gchm33a_a_deleted_item_refuses_before_anything_is_created` |
+| **GCH-M3.4** | the function opens and closes its own `DatabaseManager` from the path it is given | done | `test_gchm34_the_worker_owns_its_connection` |
+| **GCH-M3.5** | closing the dialog before the worker finishes still leaves the link in the database, and a pending poll is cancelled | done | `test_gchm35_an_early_close_does_not_lose_the_link`, `test_gchm35a_the_poll_of_a_closed_dialog_writes_to_nothing`, `test_gchm35b_destroy_cancels_a_pending_poll` |
+| **GCH-M4.1** | the dialog's client stays interactive — the one sign-in surface is not closed off | done | `test_gchm41_the_dialog_may_still_sign_in` |
+| **GCH-M4.2** | `plan.py`'s client and the commitments refresh remain `allow_interactive=False` | done | `test_gchm42_background_paths_still_refuse_to_sign_in` |
+| **GCH-M5.1** | `consent_timed_out_message()` is module-level, names the sign-in as what did not finish, and says it can be retried | done | `test_gchm51_the_timeout_message_says_what_to_do` |
+| **GCH-M5.2** | `docs/USER_GUIDE.md` §6, `README.md`, `INSTALL.md` and `docs/google-calendar-setup.md` describe the bounded sign-in and the background create | partial | `tools/agents/check_docs_sync.py` passes over the batch; the §5 manual walk is outstanding (`BACKLOG.md`) |
+
+The one `partial` is honest, not a shortfall in the code: GCH-M5.2's second
+half is a seven-step walk through the real dialog, and this checkout never puts
+a window on screen. The walk is filed in `BACKLOG.md` under *Outstanding — the
+GCH manual walk*.
+
+Two criteria from the spec grew a second test during the build, both for a
+reason worth recording. `test_gchm25a` exists because the first write of the
+poll read `_create_result` once, which loses a result that arrives between the
+liveness check and the read — `plan.py:2050-2062` had already learned that and
+reads twice. `test_gchm33a` exists because the extracted create reads the item
+*before* it asks the client for an event, so a row deleted while the dialog was
+open refuses without leaving an event in the user's calendar that nothing
+points at.

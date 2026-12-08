@@ -7,6 +7,33 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — an interrupted calendar sign-in no longer freezes the app (2026-12-08)
+
+- **Adding a calendar event to an item could hang the whole application.** The
+  Create button ran the Google sign-in on the Tk thread, and
+  `flow.run_local_server` was called with no timeout, so a consent tab the user
+  closed left the event loop waiting for a redirect that never came — every
+  window dead until the app was force-quit. Every sign-in path in the app now
+  waits three minutes at most and reports running out of it: *"Google sign-in
+  was not completed, so nothing was created"*, with the button back and the form
+  still filled in (`GCH-M1`, `GCH-M5`).
+- **The create itself runs in the background.** Building the client and calling
+  Google happen on a worker thread with a Tk-thread poll, so the app stays
+  usable even when Google is slow — previously a refresh and three retries could
+  block the interface for minutes with no way to cancel (`GCH-M2`). Cancel stays
+  available during a create and no longer risks the event: the worker writes the
+  link through its own database connection, so an event Google has accepted is
+  recorded whether or not the dialog is still open (`GCH-M3`).
+- **The Gmail importer's calls had no socket timeout at all**, so a half-open
+  connection hung the importer thread and the scheduled run with no ceiling. Its
+  service is now built on a timed-out transport, and both of its sign-in paths
+  share the bounded consent (`GCH-M1.4`, `GCH-M1.5`).
+- **Removed:** the copy-and-paste authorization-code fallback. It was Google's
+  out-of-band flow, retired for Desktop clients in 2022, and it could not have
+  worked — it also ended in `input()`, a second unbounded wait, on a console a
+  double-clicked app does not have (`GCH-M1.3`).
+
+
 ## [0.3.9] - 2026-12-07
 
 ### Changed — the Hierarchical tree is ordered by date (2026-12-07)

@@ -111,6 +111,16 @@ Both files are sensitive and should be kept private.
 
 A `token.pickle` file will be created in `~/.getmoredone/` to save your authorization for future use.
 
+**You have three minutes to finish steps 6 to 9.** daVIPA waits that long for
+Google's answer and then gives up, telling you in the dialog that the sign-in
+was not completed and that nothing was created. The app stays usable while it
+waits, and you can press **Create Calendar Event** again to start over. An
+interrupted sign-in — a closed tab, a denied consent, a dropped connection —
+costs you a retry, nothing more.
+
+There is no copy-and-paste authorization-code alternative: that was Google's
+out-of-band flow, retired for Desktop clients in 2022.
+
 ## Usage
 
 ### Creating a Calendar Event
@@ -296,10 +306,11 @@ authorise daVIPA in a browser.
 item, Add to Calendar), which can open the browser and complete Google's
 consent screen. Then export the day.
 
-The export refuses rather than doing this itself on purpose: it runs on a
-background thread so the app stays usable, and the consent flow waits on a
-browser window with no time limit. Started from there it would leave the Plan
-screen's button disabled with no way back.
+The export refuses rather than doing this itself on purpose. It runs on a
+background thread with no dialog of its own, and it can also run automatically,
+so a consent screen opened from there would be waiting on nobody — and the
+export's status line is not somewhere a sign-in can be completed. The dialog is
+where a browser may open, and that wait is capped at three minutes.
 
 ### "Google Calendar credentials not found"
 

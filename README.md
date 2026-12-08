@@ -411,7 +411,9 @@ creates it whenever it runs.
 1. See detailed setup instructions: `docs/google-calendar-setup.md`
 2. Get OAuth credentials from Google Cloud Console
 3. Place `credentials.json` in `~/.getmoredone/`
-4. First use will prompt for authorization in browser
+4. First use opens a browser to authorize. The wait for it is capped at three
+   minutes — an interrupted sign-in reports itself and can be retried, and the
+   app stays responsive while it waits.
 
 **Creating Calendar Events:**
 
@@ -425,7 +427,8 @@ creates it whenever it runs.
    - **Description**: Optional (defaults to item description)
    - **Location**: Optional meeting location or URL
    - **Attendees**: Optional, comma-separated emails
-4. Click **"Create Calendar Event"**
+4. Click **"Create Calendar Event"** — it runs in the background, so the app
+   stays usable while Google is contacted
 5. Event appears as a link in the item's Links tab
 6. Action item automatically marked as meeting with scheduled time displayed
 
