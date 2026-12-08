@@ -16,6 +16,7 @@ else in this suite.
 from __future__ import annotations
 
 import threading
+import tkinter
 from datetime import datetime
 
 import customtkinter as ctk
@@ -837,3 +838,155 @@ def test_gchm27_a_poll_that_cannot_be_scheduled_gives_the_button_back(
     if thread is not None:
         thread.join(timeout=5)
     dialog.destroy()
+
+
+def test_gchm38b_a_record_failure_carries_its_link_to_the_opener(
+    root, db, connected, no_browser, monkeypatch
+):
+    """GCH-M3.8 / M3.7 — the orphan event's URL arrives whole, end to end.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    Driven through the real chain — worker, poll, opener callback — with the
+    database write failing for real rather than a stand-in exception. The
+    sentence the user acts on names the event that exists; a link lost
+    anywhere along this chain is a meeting they will book twice.
+    """
+    real = DatabaseManager
+
+    class _FailingLinkDb:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def add_item_link(self, link):
+            raise RuntimeError("disk I/O error")
+
+    monkeypatch.setattr(
+        cie, "DatabaseManager",
+        lambda db_path=None: _FailingLinkDb(real(db_path=db_path)),
+    )
+
+    landed = []
+    dialog = _open(
+        root, db,
+        on_create_finished=lambda url, message: landed.append((url, message)),
+    )
+    dialog.calendar_client_factory = lambda: _FakeClient()
+
+    dialog.create_event()
+    dialog._create_thread.join(timeout=5)
+    dialog.destroy()
+    dialog._poll_create()
+
+    assert len(landed) == 1
+    url, message = landed[0]
+    assert url is None, "nothing was recorded, so nothing landed"
+    assert "https://calendar.google.com/event?eid=evt-1" in message
+    assert "Do not create it again" in message
+    assert no_browser == [], "a failed create opened a browser tab"
+
+
+def test_gchm36c_a_widget_failure_before_the_worker_frees_the_slot(
+    root, db, connected
+):
+    """GCH-M3.6 — the claim is inside the block that gives it back.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    The claim used to be taken four statements above the ``try`` that releases
+    it, and two of those statements write to widgets. A ``TclError`` from
+    either — a dialog being torn down as the click lands — held the item's
+    slot for the life of the process, and no later Create on that item could
+    start. Driven by failing the first button write, which is one of the two.
+    """
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+
+    real_configure = dialog.btn_create.configure
+    calls = []
+
+    def configure_once(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise tkinter.TclError("invalid command name")
+        return real_configure(*args, **kwargs)
+
+    dialog.btn_create.configure = configure_once
+
+    dialog.create_event()
+
+    assert calls, "the button was never written to, so this is the wrong path"
+    assert getattr(dialog, "_create_thread", None) is None
+    assert not cie.item_event_in_flight(db.db.db_path, db.item_id), (
+        "the item is unschedulable for the life of the process"
+    )
+    assert "Could not start the calendar event" in dialog.error_label.cget("text")
+
+
+def test_gchm311a_the_worker_logs_the_event_it_created(
+    root, db, connected, no_browser, caplog
+):
+    """GCH-M3.11 — the URL is in the log before it is in a widget.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    Written on the worker, inside the ``try`` that recorded the result, so it
+    happens before the hand-off to Tk. Every reporting path after that line is
+    a chain of widgets that a close can take away; the log cannot.
+    """
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+
+    with caplog.at_level(
+        "INFO", logger="src.getmoredone.screens.calendar_dialog"
+    ):
+        dialog.create_event()
+        dialog._create_thread.join(timeout=5)
+
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "https://calendar.google.com/event?eid=evt-1" in logged
+    assert str(db.item_id) in logged
+
+
+def test_gchm311b_a_broken_opener_is_logged_rather_than_swallowed(
+    root, db, connected, no_browser, caplog
+):
+    """GCH-M3.11 — the callback's own bugs are not invisible.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    The guard around the opener callback has to stay — a create that already
+    happened must not be reported as a failure because the reporting raised —
+    but a bare ``pass`` there means a defect in the item editor's refresh
+    leaves no trace at all (P2).
+
+    Closed before the poll runs, because that is the only path on which the
+    callback is the reporting channel: an open dialog hands its result back
+    through ``self.result`` and ``wait_window``.
+    """
+    def broken(url, message):
+        raise AttributeError("the editor lost its label")
+
+    dialog = _open(root, db, on_create_finished=broken)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+
+    with caplog.at_level(
+        "ERROR", logger="src.getmoredone.screens.calendar_dialog"
+    ):
+        dialog.create_event()
+        dialog._create_thread.join(timeout=5)
+        dialog.destroy()
+        dialog._poll_create()
+
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "could not be handed to the opener" in logged
+    assert any(r.exc_info for r in caplog.records), (
+        "the traceback that names the opener's bug was not recorded"
+    )

@@ -13,20 +13,19 @@ default path is the user's real one, and ``__init__`` runs migrations.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime
 
 import pytest
 
 from src.getmoredone import calendar_item_events as cie
 from src.getmoredone.calendar_item_events import (
-    CreateAlreadyRunning,
     EventLinkMissing,
     EventRecordFailed,
     ItemEventRequest,
     ItemMissing,
     already_running_message,
     claim_item_event,
-    claimed_item_event,
     create_event_for_item,
     item_event_in_flight,
     release_item_event,
@@ -318,25 +317,22 @@ def test_gchm36a_the_slot_is_per_item_and_per_database(db_path, tmp_path):
     assert claim_item_event(str(tmp_path / "other.db"), item_id) is True
 
 
-def test_gchm36b_the_context_manager_gives_the_slot_back_on_a_failure(db_path):
-    """GCH-M3.6 — however the block ends, the item is schedulable again.
+def test_gchm36b_the_refusal_names_the_create_that_is_already_running(db_path):
+    """GCH-M3.6 — the sentence a refused second Create shows.
 
     Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
     Tests: this test
+
+    The caller writes this into a label rather than raising, so the message is
+    module state and not an exception's text. It has to say that something is
+    running and that waiting is the thing to do — "already running" alone
+    reads as a refusal with no way forward.
     """
-    path, item_id = db_path
+    message = already_running_message()
 
-    with pytest.raises(ValueError):
-        with claimed_item_event(path, item_id):
-            raise ValueError("the create blew up")
-
-    assert item_event_in_flight(path, item_id) is False
-
-    with claimed_item_event(path, item_id):
-        with pytest.raises(CreateAlreadyRunning) as taken:
-            with claimed_item_event(path, item_id):
-                pass
-    assert str(taken.value) == already_running_message()
+    assert "already" in message.lower()
+    assert "wait" in message.lower()
+    assert item_event_in_flight(*db_path) is False
 
 
 # --- GCH-M3.7 — Google has the event and this database does not -------------
@@ -421,3 +417,218 @@ def test_gchm37a_a_half_written_record_is_rolled_back(db_path, monkeypatch):
     item, links = _read(path, item_id)
     assert links == [], "the link survived a rolled-back record"
     assert item.is_meeting is not True
+
+
+# --- GCH-M3.9 — a locked database is transient --------------------------
+
+
+class _LockedOnceDb:
+    """A manager whose link write is locked for the first N attempts."""
+
+    def __init__(self, inner, failures):
+        self._inner = inner
+        self.remaining = failures
+        self.attempts = 0
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def add_item_link(self, link):
+        self.attempts += 1
+        if self.remaining > 0:
+            self.remaining -= 1
+            raise sqlite3.OperationalError("database is locked")
+        return self._inner.add_item_link(link)
+
+
+def test_gchm39_a_locked_database_is_retried_before_it_is_terminal(
+    db_path, monkeypatch
+):
+    """GCH-M3.9 — a lock that clears does not become "do not create it again".
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    The message this path raises is a permanent verdict on an event that
+    exists: the user is told to go and look at their calendar and not to try
+    again. A database the running app held for a second or two does not
+    deserve one (P1), and the block rolls back cleanly, so re-running it is
+    safe. Asserted on the row, not on the exception that did not happen.
+    """
+    path, item_id = db_path
+    real = DatabaseManager
+    made = []
+
+    def locked_once(db_path=None):
+        wrapper = _LockedOnceDb(real(db_path=db_path), failures=2)
+        made.append(wrapper)
+        return wrapper
+
+    monkeypatch.setattr(
+        "src.getmoredone.calendar_item_events.DatabaseManager", locked_once
+    )
+    slept = []
+    monkeypatch.setattr(cie.time, "sleep", lambda s: slept.append(s))
+
+    outcome = create_event_for_item(
+        _request(item_id), client=_FakeClient(), db_path=path
+    )
+
+    assert made[0].attempts == 3, "the write was tried until it worked"
+    assert slept == [0.5, 1.0], "it backed off between attempts"
+
+    item, links = _read(path, item_id)
+    assert len(links) == 1 and links[0].url == outcome.url
+    assert item.is_meeting is True
+
+
+def test_gchm39a_a_lock_that_never_clears_is_terminal_in_the_end(
+    db_path, monkeypatch
+):
+    """GCH-M3.9 — bounded. Three attempts, then the honest failure.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    The retry must not become its own hang: the user is sitting in front of a
+    dialog waiting for it.
+    """
+    path, item_id = db_path
+    real = DatabaseManager
+    made = []
+
+    def always_locked(db_path=None):
+        wrapper = _LockedOnceDb(real(db_path=db_path), failures=99)
+        made.append(wrapper)
+        return wrapper
+
+    monkeypatch.setattr(
+        "src.getmoredone.calendar_item_events.DatabaseManager", always_locked
+    )
+    monkeypatch.setattr(cie.time, "sleep", lambda s: None)
+
+    with pytest.raises(EventRecordFailed) as failure:
+        create_event_for_item(
+            _request(item_id), client=_FakeClient(), db_path=path
+        )
+
+    assert made[0].attempts == cie.RECORD_ATTEMPTS
+    assert failure.value.url == "https://calendar.google.com/event?eid=evt-1"
+
+
+def test_gchm39b_a_failure_that_cannot_clear_is_not_retried(
+    db_path, monkeypatch
+):
+    """GCH-M3.9 — only the lock family is retried.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    A disk error or a deleted row does not improve by being asked again, and
+    the seconds spent asking are seconds of a dialog that says nothing.
+    """
+    path, item_id = db_path
+    real = DatabaseManager
+    made = []
+
+    class _Broken(_LockedOnceDb):
+        def add_item_link(self, link):
+            self.attempts += 1
+            raise RuntimeError("disk I/O error")
+
+    def broken(db_path=None):
+        wrapper = _Broken(real(db_path=db_path), failures=0)
+        made.append(wrapper)
+        return wrapper
+
+    monkeypatch.setattr(
+        "src.getmoredone.calendar_item_events.DatabaseManager", broken
+    )
+    slept = []
+    monkeypatch.setattr(cie.time, "sleep", lambda s: slept.append(s))
+
+    with pytest.raises(EventRecordFailed):
+        create_event_for_item(
+            _request(item_id), client=_FakeClient(), db_path=path
+        )
+
+    assert made[0].attempts == 1, "a terminal failure was asked twice"
+    assert slept == []
+
+
+# --- GCH-M3.10 — the worker writes only what it owns ------------------------
+
+
+def test_gchm310_a_concurrent_edit_is_not_reverted(db_path, monkeypatch):
+    """GCH-M3.10 — a title saved during the create survives it.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    ``update_action_item`` is a full-object save, so writing back the copy
+    read before the remote call reverts every column the user touched while it
+    ran — and D4 invites them to close the dialog and carry on working. The
+    remote call here stands in for that window: it edits the row the way
+    another screen's Save would, from its own connection.
+    """
+    path, item_id = db_path
+
+    class _EditingClient(_FakeClient):
+        def create_event(self, **kwargs):
+            other = DatabaseManager(db_path=path)
+            try:
+                item = other.get_action_item(item_id)
+                item.title = "Write the brief (rescoped)"
+                item.importance = 5
+                item.description = "rescoped in another window"
+                other.update_action_item(item)
+            finally:
+                other.close()
+            return super().create_event(**kwargs)
+
+    outcome = create_event_for_item(
+        _request(item_id), client=_EditingClient(), db_path=path
+    )
+
+    item, links = _read(path, item_id)
+    assert item.title == "Write the brief (rescoped)", "the edit was reverted"
+    assert item.importance == 5
+    assert item.description == "rescoped in another window"
+    assert item.is_meeting is True
+    assert item.meeting_start_time == "2026-12-09T09:30:00"
+    assert links[0].url == outcome.url
+
+
+# --- GCH-M3.11 — the orphan event outlives the widgets ---------------------
+
+
+def test_gchm311_an_event_that_could_not_be_recorded_is_logged(
+    db_path, monkeypatch, caplog
+):
+    """GCH-M3.11 — the URL reaches the log, not only a label.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    Everything downstream of the raise is a chain of Tk widgets, every one of
+    which can be torn down before the sentence is read. If the log does not
+    hold the link, an event exists that nothing in this installation can name
+    (P2).
+    """
+    path, item_id = db_path
+    real = DatabaseManager
+    monkeypatch.setattr(
+        "src.getmoredone.calendar_item_events.DatabaseManager",
+        lambda db_path=None: _FailingLinkDb(real(db_path=db_path)),
+    )
+
+    with caplog.at_level("ERROR",
+                         logger="src.getmoredone.calendar_item_events"):
+        with pytest.raises(EventRecordFailed):
+            create_event_for_item(
+                _request(item_id), client=_FakeClient(), db_path=path
+            )
+
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "https://calendar.google.com/event?eid=evt-1" in logged
+    assert str(item_id) in logged
