@@ -2868,6 +2868,34 @@ other path. `test_weekly_tactic_schema.py`'s two assertions on
 `reschedule_item`'s refusal contract passed, and were true, only on the path
 the tests happened to take.
 
+## A status filter on the Set Parent picker (SPF, 2026-12-07)
+
+Spec: `docs/spec_2026-12-07_set_parent_status_filter.md`. Tests:
+`tests/test_set_parent_dialog.py` — the dialog's existing file, whose nine
+earlier tests are unchanged in meaning because `_item`'s new `status`
+parameter defaults to `Status.OPEN`.
+
+| ID | Criterion | Status | Test |
+|---|---|---|---|
+| **SPF-M1** | the dialog has a Status control on its header row and opens showing `open` | done | `test_spfm1_spfm2_the_control_opens_on_open_and_offers_the_model_words` |
+| **SPF-M2** | the control offers exactly `Status.ALL` + `"all"`, and `Status.DEFAULT_VISIBLE` is asserted to hold exactly one member | done | `test_spfm1_spfm2_the_control_opens_on_open_and_offers_the_model_words` |
+| **SPF-M3** | `matches_parent_status` is pure: a member of `Status.ALL` matches exactly, anything else matches every status | done | `test_spfm3_the_status_rule_is_exact_or_everything` (8 cases) |
+| **SPF-M4** | changing the choice redraws: a hidden completed candidate appears under `completed`, and all three under `all` | done | `test_spfm5_spfm4_the_default_hides_the_other_two_and_a_choice_brings_them_back` |
+| **SPF-M5** | at the default a completed and a canceled candidate are both absent — the narrowing of what the picker did before | done | `test_spfm5_spfm4_the_default_hides_the_other_two_and_a_choice_brings_them_back` |
+| **SPF-M6** | the status filter and the search box compose, and neither touches the `[No Parent]` row | done | `test_spfm6_status_and_search_compose` |
+| **SPF-M7** | three empty states, each naming its own cause, with the status message taking precedence over the search one | done | `test_spfm7_each_empty_list_says_why` (4 cases) |
+| **SPF-M8** | every control the dialog had is still present and wired: search box, five headings, `[No Parent]` + Clear Parent, Select per row, Cancel — buttons asserted as an exact set | done | `test_spfm8_every_existing_control_survives` |
+| **SPF-D7** | one dropdown selection redraws the list once, driven through the widget's own callback rather than the variable | done | `test_spfd7_one_dropdown_selection_redraws_the_list_once` |
+| **SPF-D8** | the Status combo is `readonly`, so no value outside the vocabulary can be typed in | done | `test_spfd8_the_status_box_cannot_be_typed_into` |
+| **SPF-D9** | the title is the last child packed into the header, so a narrow row starves the title rather than the Status box | done | `test_spfd9_the_title_is_packed_last_so_it_yields_the_header_row` |
+| **SPF-H1** | the manual walk: six steps, including the on-screen fit of four header controls behind a long Immediate Step | **not done** | none — needs a mapped window, which this suite does not build |
+
+Mutation record: 27 valid mutations over three rounds, all 27 red, plus two
+invalid ones recorded as invalid rather than as passes. Section 11 of the spec
+has the detail, including the green mutation that turned out to test something
+other than what it claimed, and the gap in the pack-order test that finding
+closed.
+
 ## A calendar on the Edit Start Date modal (IDC, 2026-12-07)
 
 Spec: `docs/spec_2026-12-07_inline_date_calendar.md`. Tests:

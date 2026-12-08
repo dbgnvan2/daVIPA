@@ -7,6 +7,16 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — a status filter on the Set Parent picker (2026-12-07)
+
+- **Set Parent now opens on open items only, and has a Status box.** The
+  picker listed completed and canceled items as candidate parents and offered
+  no way to exclude them, because it asked the database for every item of
+  every status. It now opens filtered to **open**, with **completed**,
+  **canceled** and **all** on the box beside the search field; the two filters
+  compose, and an empty list says which of them emptied it (`SPF-M1`,
+  `SPF-M5`, `SPF-M7`).
+
 ## [0.3.8] - 2026-12-07
 
 ### Added — a calendar on the date editors (2026-12-07)

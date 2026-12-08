@@ -36,6 +36,36 @@ not moving a Weekly Tactic's week range, is filed to
 batch (`docs/spec_2026-12-07_week_action_date_sync.md`), which found three
 further defects in the code it named.
 
+## Follow-ups from the Set Parent status filter batch (filed 2026-12-07)
+
+Spec: `docs/spec_2026-12-07_set_parent_status_filter.md`. Adjacent issues found
+while reading, not fixed in that batch (one hop).
+
+- **SPF-A1 — two list screens hand-type the action-item status vocabulary, and
+  they have drifted.** `all_items.py:144` offers
+  `["open", "completed", "canceled", "all"]`; `hierarchical.py:134` offers
+  `["open", "completed", "all"]`, so **a canceled item cannot be listed in the
+  Hierarchical view at all**. Both should read `Status.ALL`, which
+  `models.py:551` already exports and which `project_boards.py:873` and the Set
+  Parent picker both use. Measured 2026-12-07.
+- **SPF-A2 — a canceled row looks identical to an open one.**
+  `item_editor_dialogs.py` `SetParentDialog.create_item_row` colours
+  `completed` with `status_text_color("success")` and leaves every other
+  status as `body_text`, so `canceled` reads as live work. Reachable before
+  the status filter too, which showed canceled rows unconditionally; the
+  filter makes them rarer, not newly visible.
+- **SPF-A3 — All Items' Status combo carries no theme.**
+  `all_items.py:142` builds it without `**combo_box_style()`, while the Who
+  combo three lines below at 161 uses it. One of the pair was themed (P5).
+
+## Date windows run on UTC (filed 2026-12-07)
+
+- **DTZ-A1 — SQLite's `date('now')` is UTC and nothing passes `'localtime'`,
+  so every date window is a day ahead each evening.** Measured 2026-12-07
+  18:5x MST: `date('now')` gave `2026-12-08`, `date('now','localtime')` gave
+  `2026-12-07`. Two readers, both in `db_manager.py`: `get_upcoming_items`
+  (:1191) and `get_completed_items` (:1265). Needs its own tests.
+
 ## Follow-ups from the date calendar batch (filed 2026-12-07)
 
 Spec: `docs/spec_2026-12-07_inline_date_calendar.md`. The cold pass's findings
