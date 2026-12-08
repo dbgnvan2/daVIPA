@@ -1,0 +1,394 @@
+# Spec — the calendar sign-in that freezes the app (GCH, 2026-12-07)
+
+**Status:** plan, awaiting approval. No code written.
+**Reported:** the user, on the packaged app (v0.3.9). Adding a calendar event to
+an Action Item and interrupting the connection freezes the whole application —
+no dialog, no error, a dead window.
+**Effort tier:** Full (`src/`, external calls) — tests for the change, a sweep
+of the `src/` half, and at least one cold `learning-qa` pass over the diff.
+**Prefix:** `GCH`. Every test name below carries its criterion's ID.
+
+---
+
+## 1. What is actually wrong
+
+### GCH-F1 — the OAuth consent wait is unbounded, and it runs on the Tk thread
+
+`screens/calendar_dialog.py:232` `create_event` is the `command` of the dialog's
+**Create Calendar Event** button, so its whole body runs inside a Tk callback on
+the only thread that services the event loop. Inside it:
+
+- `calendar_dialog.py:311` — `GoogleCalendarManager()`. No `allow_interactive`
+  argument, so it defaults to `True` (`google_calendar.py:360`).
+- `google_calendar.py:395` — the constructor calls `_authenticate()`. Building
+  the manager *is* signing in (filed already as `CE-A3`).
+- `google_calendar.py:473-478` — when there is no usable token, `_authenticate`
+  calls `flow.run_local_server(port=0, open_browser=True, prompt='consent')`.
+  **`timeout_seconds` is not passed.** `google-auth-oauthlib` 1.4.1 sets
+  `local_server.timeout = timeout_seconds` and then calls
+  `local_server.handle_request()`; with `None` that call blocks until a request
+  arrives on the loopback port. If the user closes the consent tab, denies
+  consent, loses the network, or the redirect never lands, **no request ever
+  arrives and the call never returns**.
+
+That is the hang. The Tk thread is inside `handle_request()`, so no window in
+the app redraws or accepts input. Two things make it look like a total death
+rather than a stuck dialog:
+
+- `calendar_dialog.py:96` — the dialog calls `grab_set()`, so every other window
+  is already refusing input by design.
+- `item_editor.py:2090` — the opener is sitting in `dialog.wait_window()`.
+
+The only way out is killing the process. Nothing in the app can time this out,
+because the thread that would run a timer is the blocked one.
+
+### GCH-F2 — even a successful path blocks the Tk thread for minutes
+
+With a token that merely needs refreshing, the same callback runs:
+
+- `google_calendar.py:424` — `creds.refresh(Request())`. No timeout argument;
+  `google.auth.transport.requests.Request.__call__` defaults to
+  `timeout=120`, so this is bounded at **120 s per attempt**, not unbounded —
+  but 120 s of frozen UI is indistinguishable from a hang to the user.
+- `calendar_dialog.py:312` — `create_event`, which goes through `_with_retry`
+  (`google_calendar.py:242-272`): 3 attempts at the 30 s transport timeout
+  (`google_calendar.py:48`, applied at `:557`) with 1 s and 2 s backoff —
+  **up to 93 s**.
+
+Worst case for a non-interactive path: ~213 s of dead UI. There is no disabled
+button, no status line, and no way to cancel: `calendar_dialog.py:307-308` sets
+the label to "Creating calendar event…" and calls `self.update()` once, which
+paints that text and then returns into the blocking call.
+
+### GCH-F3 — the fallback the timeout would land in cannot work and blocks too
+
+`google_calendar.py:481-518` catches any failure of `run_local_server` and falls
+back to a manual code flow: `authorization_url` at `:493`, then
+**`input("Enter the authorization code: ")` at `:497`**. Two problems:
+
+1. `input()` on the Tk thread waits forever on a console the user is not looking
+   at — and in a `--windowed` PyInstaller build `sys.stdin` is `None`, so it
+   raises instead, which is the only reason this is not a second hang in the
+   packaged app.
+2. The flow it implements is Google's out-of-band (`oob`) copy-paste flow, which
+   Google retired for Desktop clients in 2022. `run_local_server` also closes
+   its server in a `finally` before raising, so the `redirect_uri` the pasted
+   code would be exchanged against no longer exists. **This fallback cannot
+   succeed.** It is not a capability the fix would be removing.
+
+### GCH-F4 — the siblings (P5: the class, not the instance)
+
+Every Google/network call reachable from the app, and what each lacks:
+
+| # | Call site | Thread | Transport timeout | Retry/backoff | Unbounded wait? |
+|---|---|---|---|---|---|
+| 1 | `calendar_dialog.py:311` `GoogleCalendarManager()` | **Tk main** | n/a (OAuth) | none | **yes — `run_local_server`, `input()`** |
+| 2 | `calendar_dialog.py:312` `create_event` | **Tk main** | 30 s | 3 × backoff | no (≤93 s) |
+| 3 | `google_calendar.py:424` `creds.refresh(Request())` | caller's | 120 s (library default) | none | no (≤120 s) |
+| 4 | `calendar_importer.py:101` `GoogleCalendarManager()` | worker (`settings_integrations.py:313`) and CLI | n/a | none | **yes — interactive on a worker** |
+| 5 | `calendar_importer.py:109-117` `events().list().execute()` loop | worker | 30 s (inherited) | **none** | no |
+| 6 | `gmail_importer.py:94, :97` `flow.run_local_server(port=0)` | worker (`settings_integrations.py:231`) and launchd | n/a | none | **yes — no `timeout_seconds`** |
+| 7 | `gmail_importer.py:90` `creds.refresh(Request())` | worker | 120 s | none | no |
+| 8 | `gmail_importer.py:182` `build("gmail", …, credentials=creds)` | worker | **none — no `AuthorizedHttp`** | **none** | **yes — a stalled socket never returns** |
+| 9 | `gmail_importer.py:189, :200, :267` the Gmail calls | worker | none (see 8) | **none** | **yes (see 8)** |
+| 10 | `plan.py:1839` export client (`allow_interactive=False`) | worker | 30 s | 3 × backoff | no — **the correct model** |
+| 11 | `plan_commitments.py:378` / `plan_commitment_edits.py:284` (same client) | worker | 30 s | 3 × backoff | no — correct |
+| 12 | `settings_integrations.py:215` `subprocess.run(launchd updater)` | **Tk main** | no `timeout=` | none | in principle, yes |
+
+Rows 10 and 11 were hardened by the `CE`/`CIP` batches and their comments
+(`plan.py:1830-1838`, `google_calendar.py:116-129`) name this exact failure.
+What those batches did **not** do was go back to the dialog those comments point
+at: `not_connected_message` (`calendar_dialog.py:62-66`) tells the user to
+"connect once from an item's Add to Calendar dialog, which can open the
+browser" — so the app deliberately concentrates every interactive sign-in into
+the one place that does it on the Tk main thread with no timeout.
+
+Rows 8 and 9 are the quietest: nothing in `gmail_importer` ever sets a socket
+timeout, so a half-open connection to Gmail hangs the importer thread (and the
+launchd run) with no ceiling at all.
+
+### GCH-F5 — no false success to fix here
+
+Checked for P6/P1 mislabelling on these paths and found none worth a criterion:
+`_with_retry` reports exhausted retries as a failure, and
+`calendar_dialog.py:356-364` already defers `destroy()` until after the DB
+writes with a comment explaining why. The honest-status half of this area is
+sound; the defect is purely "waits forever on the wrong thread".
+
+---
+
+## 2. Decisions
+
+**D1 — one rule, stated once: a browser consent may only be opened by an
+explicit user gesture, and every wait for one is bounded.**
+Automatic or background work never signs in (the day export and the commitments
+refresh already obey this, `plan.py:1839`). The gestures that may sign in are
+the dialog's **Create Calendar Event**, Settings → **Run Calendar Import Now**
+and Settings → **Run Gmail Import Now**.
+
+**D2 — the dialog keeps the sign-in, and moves off the Tk thread.**
+Rejected alternative: move sign-in to a new Settings "Connect Google Calendar"
+button and make the dialog non-interactive. That is a bigger change (new
+control, new copy, `not_connected_message` rewritten, USER_GUIDE section) and it
+does not fix GCH-F2, because the event creation itself still blocks the Tk
+thread. Running the existing flow on a worker with a poll fixes both, keeps the
+documented workflow, and reuses a pattern this repo has already reviewed four
+times.
+
+**D3 — the worker does the database writes, not the Tk callback.**
+The worker signs in, creates the event, writes the `ItemLink` and sets
+`is_meeting`/`meeting_start_time`, using its own `DatabaseManager` opened from
+`db_path` — the same shape as `calendar_exporter`/`plan.py:1911`. Reason: if the
+user closes the dialog while the create is in flight, the event exists in
+Google and its link must still reach the database. Leaving the writes in the Tk
+poll would orphan the event on a dialog that is gone.
+
+This means a new non-UI module, `src/getmoredone/calendar_item_events.py`, with
+one function — `create_event_for_item(...)` — holding what
+`calendar_dialog.create_event` does today between its validation and its
+reporting. It is testable with a fake client and no Tk.
+
+**D4 — closing the dialog mid-run is allowed, and does not cancel the work.**
+Cancel stays enabled while a create runs; the Create button is disabled. The
+worker finishes, writes, and exits; the item editor's refresh is driven by
+`dialog.result`, so an early close means the link shows the next time the item
+is opened rather than immediately. The alternative (disabling Cancel) recreates
+the complaint — a window with no way out while something slow happens.
+
+**D5 — the consent wait is bounded at 180 s, in one named constant.**
+`OAUTH_CONSENT_TIMEOUT_SECONDS = 180` in `google_calendar.py`, passed as
+`run_local_server(timeout_seconds=…)`. 180 s is long enough to pick an account
+and click Allow, short enough that an abandoned consent clears itself. On
+timeout `google-auth-oauthlib` raises `WSGITimeoutError`, which is reported as a
+refusal the user can retry. Config, not code (global rule 7): the constant is
+module-level and overridable by the same mechanism the other calendar constants
+use — it is not a user setting, because no user should have to tune it.
+
+**D6 — the dead manual-code fallback is deleted (GCH-F3), not bounded.**
+Replaced by one raised `RuntimeError` naming what failed. Keeping it would mean
+keeping `input()` on a GUI thread to serve a flow Google no longer accepts.
+
+**D7 — `gmail_importer` gets the same two guards, no more.**
+A bounded `run_local_server`, and a transport timeout on its `build()` via
+`AuthorizedHttp` + `httplib2.Http(timeout=…)`, mirroring
+`google_calendar._build_service`. Its missing retry/backoff and its missing
+pagination are real and are filed as adjacent (§6), not fixed here: they are a
+different failure family (a dropped page, an unretried blip) from the one this
+batch is about, and `gmail_importer` has no test file to extend yet.
+
+**D8 — the importers stay interactive, bounded.**
+`calendar_importer` and `gmail_importer` are reached from explicit Settings
+buttons, so D1 permits them to sign in; with D5 and D7 in place an interrupted
+consent there ends in a status line instead of a stuck button. Making them
+non-interactive would strand a user who has `credentials.json` but no token with
+no way to connect Gmail at all.
+
+---
+
+## 3. Acceptance criteria → tests
+
+New test files: `tests/test_calendar_oauth_bounds.py` (G1, G5),
+`tests/test_calendar_item_events.py` (G3), and additions to
+`tests/test_depth_work_block.py`'s dialog fixtures for the Tk-level criteria in
+`tests/test_calendar_dialog_worker.py` (G2, G4).
+
+### GCH-M1 — no OAuth wait is unbounded
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M1.1 | `_authenticate` passes a positive `timeout_seconds` to `run_local_server`, equal to `OAUTH_CONSENT_TIMEOUT_SECONDS` | `test_calendar_oauth_bounds.py::test_gchm11_the_consent_wait_carries_a_timeout` |
+| GCH-M1.2 | A consent that times out (`WSGITimeoutError`) leaves `__init__` raising a named, reportable error and **does not** reach `input()` | `::test_gchm12_an_abandoned_consent_is_reported_not_waited_on` |
+| GCH-M1.3 | The manual authorization-code path is gone: no `input()` call survives in `google_calendar.py` (AST walk for a `Call` to `input`, exact count 0) | `::test_gchm13_no_console_prompt_remains` |
+| GCH-M1.4 | `gmail_importer._load_creds` passes the same bounded `timeout_seconds` on both of its `run_local_server` calls | `::test_gchm14_the_gmail_consent_wait_is_bounded_on_both_paths` |
+| GCH-M1.5 | The Gmail service is built on a transport carrying `REQUEST_TIMEOUT_SECONDS`, and `build` is given `http=`, not `credentials=` | `::test_gchm15_the_gmail_transport_carries_a_timeout` |
+
+GCH-M1.3 is a source-text guard, which `AGENTS.md` permits only where no
+behavioural check is practical: the behavioural half is GCH-M1.2 (the prompt is
+not reached), and the count guard is what stops it being re-added. It walks the
+AST and asserts an exact count of zero, not a floor.
+
+### GCH-M2 — the dialog does nothing slow on the Tk thread
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M2.1 | Pressing Create disables the Create button before anything fallible runs | `test_calendar_dialog_worker.py::test_gchm21_the_button_disables_before_the_work_starts` |
+| GCH-M2.2 | Pressing Create starts a worker thread and returns; the client is built and the event created on that thread, never on the caller's | `::test_gchm22_the_create_runs_off_the_tk_thread` (the fake client records `threading.get_ident()` and the test asserts it differs from the test thread's) |
+| GCH-M2.3 | Every pre-flight refusal — libraries missing, `credentials.json` missing, a validation error — re-enables the button and sets the error label, with no worker started | `::test_gchm23_each_refusal_gives_the_button_back` |
+| GCH-M2.4 | The worker's result is collected by a Tk-thread poll; nothing in the worker touches a widget or calls `after` | `::test_gchm24_the_worker_touches_no_widget` (the worker is handed a sentinel label that fails the test if configured) |
+| GCH-M2.5 | A worker that dies without a result ends in a reported failure, not a disabled button (mirrors `plan.py:2050-2062`'s double read) | `::test_gchm25_a_worker_that_vanishes_is_reported` |
+| GCH-M2.6 | A timed-out consent reaches the dialog's error label as a sign-in failure the user can retry, and the dialog stays open | `::test_gchm26_an_abandoned_consent_reaches_the_error_label` |
+
+### GCH-M3 — the event and its link are written once, by the worker
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.1 | `create_event_for_item` creates the event, writes one `ItemLink` of type `google_calendar`, and sets `is_meeting` and `meeting_start_time` on the item — asserted against the `tmp_path` database row, not a return value (P6) | `test_calendar_item_events.py::test_gchm31_the_link_and_the_meeting_flags_reach_the_database` |
+| GCH-M3.2 | An event created with no `htmlLink` writes no link and reports a failure | `::test_gchm32_a_response_without_a_link_is_a_failure` |
+| GCH-M3.3 | A client that raises writes nothing — no link, no `is_meeting` (checked on the row) | `::test_gchm33_a_failed_create_leaves_the_item_untouched` |
+| GCH-M3.4 | The function opens and closes its own `DatabaseManager` from the path it is given, and the caller's connection is not used | `::test_gchm34_the_worker_owns_its_connection` |
+| GCH-M3.5 | Closing the dialog before the worker finishes still leaves the link in the database (D3/D4) | `test_calendar_dialog_worker.py::test_gchm35_an_early_close_does_not_lose_the_link` |
+
+### GCH-M4 — the browser opens only for a gesture
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M4.1 | The dialog's client is interactive (it is a gesture), so the one sign-in surface is not silently closed off — the dialog-side pair to `test_cem346a` | `test_calendar_dialog_worker.py::test_gchm41_the_dialog_may_still_sign_in` |
+| GCH-M4.2 | `plan.py::calendar_client` and the commitments refresh remain `allow_interactive=False` — unchanged, re-asserted so this batch cannot regress them | `::test_gchm42_background_paths_still_refuse_to_sign_in` |
+
+### GCH-M5 — what the user is told
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M5.1 | The timed-out-consent message names the sign-in as the thing that did not finish and says it can be retried; it is a module-level function, not an inline f-string (same reason as `missing_credentials_message`) | `test_calendar_oauth_bounds.py::test_gchm51_the_timeout_message_says_what_to_do` |
+| GCH-M5.2 | `docs/USER_GUIDE.md` §6 and the Google Calendar section of `README.md`/`INSTALL.md` describe the bounded sign-in and the background create | verified by `tools/agents/check_docs_sync.py` over the batch's range, run by hand, plus the §5 walk |
+
+---
+
+## 4. What is NOT changing
+
+- **The dialog's fields, buttons and labels.** No control is removed, renamed,
+  hidden or moved (`docs/AGENT_UI_REGRESSION_POLICY.md`). Create and Cancel keep
+  their text and their places; only their enabled/disabled behaviour during a
+  run is new.
+- **Where credentials and tokens live.** `~/.getmoredone/credentials.json`,
+  `token.pickle`, `gmail_token.json` — untouched. No user has to re-connect
+  because of this change.
+- **`GoogleCalendarManager.__init__` still authenticates** (`CE-A3` stays
+  filed). Reshaping the constructor would touch every caller; the fix needs it
+  off the Tk thread, not lazy.
+- **The day export, the commitments refresh and the week view.** Already correct
+  (`plan.py`, `plan_commitments.py`, `plan_commitment_edits.py`); re-asserted by
+  GCH-M4.2 and otherwise not edited.
+- **The two importers' behaviour when they succeed.** Same items, same links,
+  same stats. Only the waits get ceilings.
+- **The thread-unsafe `label.after(0, …)` calls in
+  `settings_integrations.py:245, :254, :340, :344`.** Real, pre-existing, and a
+  different failure family — see §6.
+- **`calendar_importer`'s missing retry and `gmail_importer`'s missing
+  pagination.** §6.
+- **The database.** Read and written only through `DatabaseManager`; no schema
+  change, no migration, nothing hand-edited.
+
+---
+
+## 5. Manual walk (only the user can do this)
+
+No test can watch a real browser consent. Each step says what to see.
+
+Preparation: quit `/Applications/daVIPA.app` before any source launch (a source
+launch exits silently while the packaged app holds the database lock).
+
+1. **The reported bug, now survivable.** Move `~/.getmoredone/token.pickle`
+   aside. Open an item → **📅 Schedule on Calendar** → fill the form → **Create
+   Calendar Event**. A browser opens. **Close the tab without consenting.**
+   Expect: the app stays responsive the whole time (other windows redraw, Cancel
+   works), and within ~3 minutes the dialog's error label reads that signing in
+   did not finish and can be tried again, with the Create button enabled.
+2. **The same interruption, dismissed early.** Repeat step 1 and press **Cancel**
+   while the browser is open. Expect: the dialog closes at once, the app stays
+   responsive, nothing is created.
+3. **The happy path.** Repeat step 1 and **consent**. Expect: the event appears
+   on the real Google calendar at the right local time, a browser tab opens on
+   it, the item's Links tab shows `Calendar: <title>`, and **Is Meeting** is
+   ticked with the meeting time filled in.
+4. **The happy path with an existing token.** Close and reopen the item, create
+   a second event. Expect: no browser consent, the dialog does not freeze while
+   it works, the event lands.
+5. **An early close that still records.** Create an event and press **Cancel** in
+   the second or two while it is being created. Expect: the event exists on the
+   calendar, and reopening the item shows its link (D4 — it does not appear
+   instantly in the already-open editor).
+6. **The importers.** Settings → Integrations → **Run Calendar Import Now** with
+   no token, and interrupt the consent. Expect: the status line reports the
+   failed sign-in within ~3 minutes; the button and the screen stay usable. Then
+   **Run Gmail Import Now** and interrupt it the same way, for the same result.
+7. **Still restored.** Put the real `token.pickle` back, restart, and confirm the
+   Plan day export and the commitments refresh still work.
+
+Restore note: nothing in the walk deletes a token — step 1 moves it aside and
+step 7 puts it back.
+
+---
+
+## 6. Adjacent issues found, not fixed
+
+Each is real, none is what was asked for, and none is the same failure family as
+an unbounded wait. To be added to `BACKLOG.md` as part of the batch.
+
+- **GCH-A1 — `settings_integrations.py` calls Tk from a worker thread (medium).**
+  `:245`, `:254`, `:340`, `:344` call `label.after(0, …)` from inside `work()`.
+  `plan.py:1938-1945` documents why that is unsafe — `after` enters the Tcl
+  interpreter from a second thread — and uses a Tk-thread poll instead. Both
+  Settings importers should be converted to that pattern. Not in this batch: it
+  is a rewrite of two handlers for a different defect, and this batch does not
+  make it worse.
+- **GCH-A2 — `gmail_importer` retries nothing (medium).** `:189`, `:200`, `:267`
+  and `_get_or_create_label_id` call `.execute()` bare. A single 503 or wifi blip
+  aborts the whole import (P5/P1). The fix is `google_calendar._with_retry`
+  lifted into a shared helper both modules import.
+- **GCH-A3 — `gmail_importer` reads one page of messages (low/medium, P2).**
+  `:189` takes `resp["messages"]` and ignores `nextPageToken`, so a label with
+  more than one page silently imports a prefix and says nothing about the rest.
+- **GCH-A4 — `calendar_importer`'s event list is unretried and uncapped (low).**
+  `:109-117` loops on `nextPageToken` with no page ceiling and no retry; it
+  inherits the 30 s transport timeout and nothing else.
+- **GCH-A5 — `settings_integrations.py:215` runs a subprocess on the Tk thread
+  with no `timeout=` (low).** `tools/update_launchd_importer.py` is local and
+  fast, so the exposure is small, but `check=False` with no ceiling is the same
+  shape as the bug above it.
+- **GCH-A6 — `google_calendar.py` is 980 lines (low).** Past the 700-line mark in
+  `~/.claude/standards/file-maintainability.md`. This batch adds a constant and
+  removes ~35 lines of dead fallback, so the direction is right; a split is its
+  own change.
+- **CE-A3 and CE-A4 remain filed and remain unfixed** — this batch does not
+  change the constructor's meaning, and it does not unify the dialog's create
+  with the day export (if anything D3 makes a later unification easier, since
+  both would then write from a non-UI module).
+
+---
+
+## 7. Implementation order
+
+1. `google_calendar.py` — the constant, the bounded `run_local_server`, the
+   deleted manual fallback, the timeout message helper (GCH-M1.1-M1.3, M5.1).
+   Nothing depends on the later steps.
+2. `gmail_importer.py` — bounded consent, transport timeout (GCH-M1.4, M1.5).
+3. New `calendar_item_events.py` — the create-and-link operation, lifted from
+   the dialog (GCH-M3). Depends on 1 only for the error types.
+4. `screens/calendar_dialog.py` — validation stays, the work moves to a worker
+   with a poll (GCH-M2, M3.5, M4.1).
+5. Tests, committed separately from `src/` (`AGENTS.md`: the ratio stays visible
+   in `git log --stat`). Each new test mutation-checked against the verbatim
+   original line.
+6. Docs in the same change as the behaviour (`USER_GUIDE.md` §6 and the Plan
+   export paragraph's claim about where sign-in happens, `README.md`,
+   `INSTALL.md`), `BACKLOG.md` for §6, then
+   `./venv/bin/python tools/agents/check_docs_sync.py` by hand.
+7. Sweep: two warm passes at most, then a cold `learning-qa` pass over the whole
+   diff including the fix commits. `/csdp` to finish.
+
+Test commands, per the throttling rule — targeted files only:
+
+```bash
+GETMOREDONE_NO_MAPPED_WINDOWS=1 nice -n 19 taskpolicy -b ./venv/bin/python -m pytest tests/test_calendar_oauth_bounds.py tests/test_calendar_item_events.py tests/test_calendar_dialog_worker.py tests/test_google_calendar_export_calls.py tests/test_plan_screen_calendar_export.py tests/test_depth_work_block.py -q --timeout=120
+```
+
+---
+
+## 8. Risks
+
+- **The 180 s ceiling is a judgement call.** Too short and a slow account picker
+  loses its consent; too long and an abandoned consent sits there. 180 s with a
+  retryable failure message is the compromise, and the constant is one edit.
+- **`WSGITimeoutError` subclasses `AttributeError`** in
+  `google_auth_oauthlib.flow`. Any `except AttributeError` upstream of the
+  sign-in would swallow it; the handling must name the class, not the base.
+- **A worker that outlives the dialog.** D4 allows it. The worker touches no
+  widget, holds its own database connection and is a daemon thread, so the worst
+  case is a write that completes after the window is gone — which is the
+  behaviour GCH-M3.5 asserts, not a leak.
+- **`tests/test_ci_contract.py` asserts the mapped-window count** stated in
+  `AGENTS.md`, counted by AST over the tests that take the `mapped_windows`
+  fixture. The new dialog tests will not take it — they use the withdrawn root
+  the existing dialog tests use — so the count should not move; the contract
+  test is in the targeted run above, so it fails locally if it does.
