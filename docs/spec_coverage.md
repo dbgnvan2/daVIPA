@@ -3036,7 +3036,6 @@ there.
 | ID | Criterion | Status | Test |
 |---|---|---|---|
 | **GCH-M3.6c** | a widget failure before the worker exists frees the item's slot | done | `test_gchm36c_a_widget_failure_before_the_worker_frees_the_slot` |
-| **GCH-M3.8c** | the unrecorded event's sentence reaches the opener whole, through the real chain | done | `test_gchm38b_a_record_failure_carries_its_link_to_the_opener` |
 | **GCH-M3.9** | a locked database is retried with backoff, and the row lands | done | `test_gchm39_a_locked_database_is_retried_before_it_is_terminal` |
 | **GCH-M3.9a** | a lock that never clears is bounded, then terminal | done | `test_gchm39a_a_lock_that_never_clears_is_terminal_in_the_end` |
 | **GCH-M3.9b** | a failure that cannot clear is not retried at all | done | `test_gchm39b_a_failure_that_cannot_clear_is_not_retried` |
@@ -3044,3 +3043,21 @@ there.
 | **GCH-M3.11** | an unrecorded event reaches the log with its URL and item id | done | `test_gchm311_an_event_that_could_not_be_recorded_is_logged` |
 | **GCH-M3.11a** | the worker logs the URL of every event it creates | done | `test_gchm311a_the_worker_logs_the_event_it_created` |
 | **GCH-M3.11b** | a callback that raises is logged with its traceback | done | `test_gchm311b_a_broken_opener_is_logged_rather_than_swallowed` |
+
+### The third round (2026-12-08)
+
+A cold test-quality pass over the second round's fix commits, plus the step
+that runs the program rather than reviewing it. Spec §11. Six low findings
+dropped with their reasons stated there.
+
+| ID | Criterion | Status | Test |
+|---|---|---|---|
+| **GCH-M3.12** | the calendar logger owns its handler: INFO, a file in the data folder, no propagation, built once | done | `test_gchm312_the_logger_writes_somewhere_that_outlives_the_process` |
+| **GCH-M3.9c** | a lock at the commit is retried and leaves exactly one link | done | `test_gchm39c_a_lock_at_the_commit_does_not_duplicate_the_link` |
+| **GCH-M3.6d** | a refused create leaves the holder's claim in place | done | `test_gchm36d_a_refused_create_leaves_the_holders_slot_alone` |
+
+`test_gchm38b_a_record_failure_carries_its_link_to_the_opener` is not listed as
+a criterion of the second round, which an earlier version of this file did
+claim. It drives the orphan-event sentence through the real worker, poll and
+opener chain, and it passes with every second-round change reverted — so it is
+coverage of **GCH-M3.7**, carried forward, and not of the round that added it.

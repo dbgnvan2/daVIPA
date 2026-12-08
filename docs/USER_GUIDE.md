@@ -1575,7 +1575,12 @@ Two other things the dialog will tell you:
   calendar twice.
 - **"The event was created in Google Calendar, but this app could not record
   it"** — rare, and it names the link. The meeting is on your calendar; do not
-  create it again. The item simply has no link to it.
+  create it again. The item simply has no link to it. daVIPA tries three times
+  before saying this, because the commonest cause is the app holding its own
+  database for a moment. Every event it creates is also written to
+  `calendar_events.log` in the same folder as your database (§8, *Data
+  location and backups*), so the link can be found again after the dialog has
+  closed.
 
 ---
 

@@ -625,3 +625,91 @@ week-boundary collision inside it would be a partial save reported as a whole
 one. Real, but it needs the collision *and* the create in the same second, and
 the row it would leave is the one this path already writes. Noted here, not
 filed.
+
+## 11. The third round (added 2026-12-08, after running the thing)
+
+Two steps produced this round: a cold pass over §10's fix commits with a
+test-quality and UI-contract lens, and the `/csdp` step that asks whether the
+program was actually run rather than only reviewed. The second found the worst
+defect in the whole batch, and the two agree on it independently.
+
+### GCH-M3.12 — a log with no handler records nothing
+
+`run.py` and `app.py` configure no logging at all. Every module in this
+application that keeps a record owns its logger and attaches a handler —
+`weekly_tactic_logging.get_weekly_tactic_logger`, `gmail_importer.get_logger`,
+`item_editor._get_weekly_debug_logger`. GCH-M3.11 used a bare
+`logging.getLogger(__name__)`, so in the running app its `info` line was
+discarded at the root's default level and its `error` line fell through to
+`logging.lastResort`, which writes to stderr — and a packaged `.app` has none.
+
+So the durable record GCH-M3.11 claims did not exist. The tests passed because
+`caplog` manufactures the level and the handler that production lacks: the
+textbook shape of a green test over a line that does nothing. Both modules now
+go through one owner, `calendar_item_events.get_calendar_event_logger`, which
+writes `calendar_events.log` into the application data folder with
+`propagate = False`, and the tests read **the file** rather than a captured
+record.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.12 | the logger has its own handler, at INFO, writing to the data folder, not propagating, and built once | `test_calendar_item_events.py::test_gchm312_the_logger_writes_somewhere_that_outlives_the_process` |
+
+GCH-M3.11, GCH-M3.11a and GCH-M3.11b now assert on the file's contents, and
+`item=<id>` exactly rather than the id as a substring — the cold pass noticed
+that a one-row `tmp_path` database makes the id `1`, which is already inside
+`…eid=evt-1`, so the assertion could not fail.
+
+### GCH-M3.9c — the lock at the commit, not only at the first write
+
+The §10 lock tests fail `add_item_link`, before any row exists, where a retry
+is trivially safe. The lock the running app actually causes surfaces at
+`force_commit` — `db_manager.transaction`'s `else` arm — after the insert and
+the update have run, which is the one shape where retrying could leave two
+`google_calendar` links on the item. `transaction` rolls back before
+re-raising, so it is safe; nothing said so.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.9c | a lock at the commit is retried and leaves exactly one link | `test_calendar_item_events.py::test_gchm39c_a_lock_at_the_commit_does_not_duplicate_the_link` |
+
+### GCH-M3.6d — a refusal must not free the claim it was refused by
+
+`test_gchm36c` covers one half of the `claimed` flag. The other half had no
+test at all: dropping `claimed` from the release — `if not started:` — stayed
+green, because `release_item_event` uses `set.discard` and a release of a slot
+you do not hold says nothing. The refused Create would then hand back the
+*holder's* slot, and the next press would start a second worker over the
+first: the double booking GCH-M3.6 exists to prevent, reintroduced by its own
+guard.
+
+| ID | Criterion | Test |
+|---|---|---|
+| GCH-M3.6d | a refused create leaves the holder's claim in place, and a second press is refused too | `test_calendar_dialog_worker.py::test_gchm36d_a_refused_create_leaves_the_holders_slot_alone` |
+
+### What the cold pass found and this round did not change
+
+`test_gchm38b` — the end-to-end record failure — passes with every `src/`
+change of §10 reverted: its stand-in raises `RuntimeError`, which the new loop
+sends straight to its terminal branch and out through an unchanged dialog
+chain. It is good coverage of GCH-M3.7's chain and it is not coverage of §10,
+so `spec_coverage.md` now says that rather than listing it as a criterion of
+this round.
+
+The UI-contract half found nothing: no user-visible string is removed, renamed
+or reworded in §10 or §11, no path leaves the Create button disabled with
+nothing able to re-enable it, and `on_create_finished`'s contract with the item
+editor is unchanged.
+
+### Dropped below the bar, named rather than filed
+
+Six low findings, all in code or tests this batch wrote: the unreachable
+`ItemMissing` string inside `_record_event` (it is wrapped into
+`EventRecordFailed`, so it is a log string shaped like a user-facing one);
+`monkeypatch.setattr(cie.time, "sleep", …)` patching the shared module rather
+than a local alias; two backoff literals where the constant would do;
+`test_gchm36c`'s weaker-than-its-docstring assertion on the button writes;
+`test_gchm311a` not asserting the *thread* its docstring names; and a slot
+assertion in the message-wording test that the autouse fixture already
+guarantees. None changes behaviour, and `effort-budget.md` says a batch stops
+rather than grinding these down.
