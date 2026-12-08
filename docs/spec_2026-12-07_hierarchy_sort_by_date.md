@@ -1,10 +1,12 @@
 # HSD — the Hierarchical tree sorted by date
 
 Date: 2026-12-07
-Status: **built, 2026-12-07.** Eight of the nine criteria are done and held
-by `tests/test_hierarchical_sort.py` (11 tests); HSD-H1 is the user's manual
-walk and is not done. Seven mutations, all seven red. The coverage record is
-`docs/spec_coverage.md`.
+Status: **built, 2026-12-07.** Ten of the eleven criteria are done and held
+by `tests/test_hierarchical_sort.py` (18 tests); HSD-H1 is the user's manual
+walk and is not done. Eleven mutations, all eleven red. HSD-M9 and HSD-M10
+were added by the cold pass, which found that the key as first written
+re-created the complaint on the `all` filter -- section 10. The coverage record
+is `docs/spec_coverage.md`.
 
 ## 1. The request
 
@@ -78,6 +80,8 @@ itself depending on whether the search box has text.
 | HSD-M6 | The flat search-results list takes the same order. | `test_hsdm6_search_results_take_the_same_order` |
 | HSD-M7 | The shared readers are untouched: `get_root_items` and `get_children` still return `priority_score` order, so the other six callers see no change. | `test_hsdm7_the_shared_readers_keep_their_own_order` |
 | HSD-M8 | Everything else on the screen still works: the Status combo, the search box, the column headers, and the indent of a child row. | `test_hsdm8_the_header_controls_all_survive`; the child indent is held by `test_weekly_tactic_parent.py::test_wtpm35_tree_nests_week_filed_items` |
+| HSD-M9 | Open work sorts above everything that is not open, whatever the dates say -- on the `all` filter, and among a parent's children on the default `open` filter. | `test_hsdm9_open_work_leads_whatever_the_dates_say`, `test_hsdm9_a_completed_child_sits_below_its_open_siblings` |
+| HSD-M10 | A stored date that is not ISO sorts with the undated items rather than above every real date, and says so in the log. | `test_hsdm10_an_unusable_date_sorts_with_the_undated` (4 cases), `test_hsdm10_an_unusable_date_is_logged_not_swallowed` |
 | HSD-H1 | Manual walk, section 7. | **not code-testable** — what "reads as starting today" looks like on a real scroll |
 
 ## 5. What is NOT changing
@@ -140,19 +144,24 @@ The ratio will be reported as measured rather than predicted.
 
 ## 9. What the build measured (2026-12-07)
 
-**Ratio.** 266 test lines against 27 changed source lines, 9.8x. Far over the
-2x ceiling, and reported as measured rather than trimmed to fit: the source
-change is one eight-line key plus three one-line call sites, while four of the
-eight criteria are about what the screen *draws*, and each of those costs a
-window built and torn down. Cutting tests to reach 2x here would mean dropping
-the only checks that the key reaches the roots, the children and the search
-path -- which is the whole change.
+**Ratio.** 359 test lines against 63 inserted source lines, of which about 23
+are code and the rest docstring: 5.7x on lines, nearer 15x on code. Far over
+the 2x ceiling, and reported as measured rather than trimmed to fit. The source
+change really is one key plus three call sites; six of the ten machine criteria
+are about what the screen *draws* or which Status the box is on, and each of
+those costs a window built and torn down. Cutting to 2x would mean dropping the
+checks that the key reaches all three call sites and that open work still
+leads -- and the second of those is the finding the cold pass had to catch
+because no test covered it.
 
-**Mutation gate.** Seven mutations, all seven red, run by
-`/private/tmp/.../mut_hsd.py` (scratch, not committed): drop the dateless
-flag; drop the `due_date` fallback; drop the `.strip()`; flip the priority
+**Mutation gate.** Eleven mutations, all eleven red, run by a scratch script
+that is not committed: drop the open-work-first flag; invert it; drop the
+dateless flag; drop the `due_date` fallback; drop the `.strip()`; stop
+validating the date; swallow the unusable-date warning; flip the priority
 tie-break; and remove each of the three `sorted()` calls in turn. No green, no
-invalid.
+invalid. The first seven of those ran before the cold pass and the last four
+after it, which is the rule that every in-loop fix is itself in scope for the
+next pass.
 
 **One thing the tests had to work around.** `create_action_item` recomputes
 `priority_score` from the four factors, so a score passed to the constructor
@@ -161,8 +170,57 @@ never reaches the row. The first draft of the DB-backed tests set
 had scored 0 and `created_at` decided their order. The tests set `importance`
 instead.
 
-**Suite.** 508 passed, 16 skipped across the twelve files that touch this
-screen or guard the repo's pointers. One failure on the first run, and it was
-in this spec, not in the code: section 8 named a test module that does not
-exist as a literal path, which `tests/test_traceability_refs.py` reads as a
-broken pointer. Reworded.
+**Suite.** Run twice, before and after the cold pass's fixes, over the twelve
+files that touch this screen or guard the repo's pointers, plus the colour and
+docs-sync guards. The first run was 508 passed, 16 skipped with one failure,
+and the failure was in this spec rather than in the code: section 8 named a
+test module that does not exist as a literal path, which
+`tests/test_traceability_refs.py` reads as a broken pointer. Reworded. The
+second run, after the fixes and with two guards added, was 562 passed, 16
+skipped, no failures.
+
+## 10. What the cold pass found (2026-12-07)
+
+One `learning-qa` pass over the three commits. Two findings, both medium, both
+fixed in this batch. Fourteen of the forty-five catalogued patterns were in
+play; the pass states what it did not cover, including the pre-existing N+1
+`get_children` call per drawn row, which this change does not touch.
+
+**F1 (P7/P2) -- the key ignored `status`, and so re-created the complaint on
+the `all` filter.** A completed item keeps the dates it had, and a finished
+item's dates are in the past almost by definition. Measured on a copy of the
+live database: 850 roots with no status filter, 742 completed of which 740 are
+dated before today, against 108 open all dated 2026-12-08 or later. The first
+open root sat at position 138 of 850 under the old score order and would have
+sat at **743 of 850** under a date-only key -- worse than what it replaced. It
+reached the default `open` filter too: `get_children` takes no status filter,
+so a parent's child list mixes statuses (157 of 176 children in the live
+database are completed), and two parents had a completed child dated earlier
+than their earliest open one. Fixed by making "not open" the leading element of
+the key. The reason no test caught it is worth recording: all three screen
+tests in the first draft ran the `open` default, so no test touched the Status
+box at all.
+
+**F2 (P2/P40) -- a non-ISO date would have pinned itself above every real
+one, in silence.** Nothing on the write path enforces the format:
+`Validator.validate_action_item` and `validate_and_raise` have zero callers in
+`src/`, and `item_editor.py:1113` and `:1139` both catch the parse error and
+store the raw entry text. So `12/07/2026` is storable, and `"12/07/2026" <
+"2026-..."`, which would have put one mistyped row at the top of the tree with
+nothing said. Fixed in the key rather than in the editor -- parse with
+`date.fromisoformat`, treat a failure as no date at all, and log a warning
+naming the item. Zero of the 1026 live rows are malformed today, which is why
+this is medium and not high.
+
+**Not findings, checked and cleared.** The string date comparison is sound for
+every shape the readers can deliver (`Optional[str]`, and every writer calls
+`.isoformat()`); `sorted()` drops nothing, there being no cap or slice
+anywhere on the screen; and the key cannot raise on a `None` or blank field.
+One dead line was removed from `test_hsdm4_hsdm5_...` -- an `assert later.id
+and earlier.id` that could not fail, the ids being generated UUIDs read back
+off the returned objects.
+
+**Left as it is.** On the `completed` filter the tree now reads oldest start
+date first. That is the same rule as everywhere else on the screen, and
+Completed has its own screen for recently-finished work, so no third branch was
+added for it.

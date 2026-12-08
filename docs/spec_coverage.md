@@ -2884,14 +2884,23 @@ its own, only ten files reaching it side-on while testing something else.
 | **HSD-M6** | the flat search-results list takes the same order | done | `test_hsdm6_search_results_take_the_same_order` |
 | **HSD-M7** | `get_root_items` and `get_children` are untouched, so their other six callers see no change | done | `test_hsdm7_the_shared_readers_keep_their_own_order` |
 | **HSD-M8** | the header's Search, Status and + New Item survive; the child indent still reads | done | `test_hsdm8_the_header_controls_all_survive`, and `test_weekly_tactic_parent.py::test_wtpm35_tree_nests_week_filed_items` for the indent |
+| **HSD-M9** | open work sorts above everything that is not open, on the `all` filter and among a parent's children | done | `test_hsdm9_open_work_leads_whatever_the_dates_say`, `test_hsdm9_a_completed_child_sits_below_its_open_siblings` |
+| **HSD-M10** | a stored date that is not ISO sorts with the undated items, and is logged | done | `test_hsdm10_an_unusable_date_sorts_with_the_undated` (4 cases), `test_hsdm10_an_unusable_date_is_logged_not_swallowed` |
 | **HSD-H1** | the manual walk: five steps on a real scroll of the user's own hundred roots | **not done** | none — what "reads as starting today" looks like on screen is not measurable in a withdrawn window |
 
-One thing the tests had to work around, and it is worth knowing before writing
-another: `create_action_item` recomputes `priority_score` from the four
-factors, so a score passed to the constructor never reaches the row. The
-DB-backed tests set `importance` instead. A test that set `priority_score`
-directly would have passed for the wrong reason — both items scoring 0 and
-`created_at` deciding the order.
+Mutation record: eleven mutations, all eleven red. Section 9 of the spec has
+the detail.
+
+Two things worth knowing before writing another test here. First,
+`create_action_item` recomputes `priority_score` from the four factors, so a
+score passed to the constructor never reaches the row; the DB-backed tests set
+`importance` instead. A test that set `priority_score` directly would have
+passed for the wrong reason — both items scoring 0 and `created_at` deciding
+the order. Second, and this one cost a finding: every screen test in the first
+draft ran the Status box's `open` default, so nothing exercised `completed` or
+`all`, and the key's blindness to status went unseen through eleven tests, a
+mutation gate and a 508-test run. HSD-M9 is that gap closed. Section 10 of the
+spec has the measurement.
 
 ## A status filter on the Set Parent picker (SPF, 2026-12-07)
 

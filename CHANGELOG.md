@@ -16,6 +16,17 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   take one key now: Start date, falling back to Due date, with dateless items
   last and priority breaking ties (`HSD-M1`, `HSD-M4`, `HSD-M6`). No filter
   changed -- every item the view drew before, it still draws.
+- **Open work leads, whatever the dates say.** A completed or canceled item
+  keeps the dates it had, and those dates are almost always in the past, so
+  ordering on the date alone would have put every open item below every
+  completed one on the **all** filter -- and below a completed sibling among a
+  parent's children even on the default **open** filter, because the child
+  reader takes no status filter. Anything not open now sorts after everything
+  that is (`HSD-M9`).
+- **A mistyped date no longer leads the tree.** Nothing on the write path
+  enforces the date format, so a value like `12/07/2026` can be stored; it
+  used to sort above every real date. It now sorts with the undated items and
+  writes a warning naming the item (`HSD-M10`).
 - `get_root_items` and `get_children` are untouched, so the other six screens
   reading them see no change (`HSD-M7`).
 

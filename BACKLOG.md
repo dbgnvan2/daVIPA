@@ -36,6 +36,26 @@ not moving a Weekly Tactic's week range, is filed to
 batch (`docs/spec_2026-12-07_week_action_date_sync.md`), which found three
 further defects in the code it named.
 
+## Follow-ups from the Hierarchical date-sort batch (filed 2026-12-07)
+
+Spec: `docs/spec_2026-12-07_hierarchy_sort_by_date.md`. Adjacent issues the
+cold pass surfaced, not fixed in that batch (one hop).
+
+- **HSD-A1 — nothing on the write path validates a stored date.**
+  `Validator.validate_action_item` and `validate_and_raise` have **zero
+  callers in `src/`**; `item_editor.py:1113` and `:1139` both catch the parse
+  error on an unparseable date and store the raw entry text. `HSD-M10` now
+  stops a malformed date from leading the Hierarchical tree, but it is a guard
+  at the read end: the row is still wrong in the database, and every other
+  reader of it still sees the bad string. Measured 2026-12-07 — zero of 1026
+  live rows are malformed today.
+- **HSD-A2 — the Hierarchical tree calls `get_children` once per drawn row.**
+  `hierarchical.py` asks for a row's children twice: once in
+  `display_item_tree` to recurse, and again in `create_item_row` for the
+  `(N sub)` count. Pre-existing and untouched by the sort batch, but at ~109
+  roots it is a query per row per refresh. One pass building a parent-to-
+  children map would replace both.
+
 ## Follow-ups from the Set Parent status filter batch (filed 2026-12-07)
 
 Spec: `docs/spec_2026-12-07_set_parent_status_filter.md`. Adjacent issues found
