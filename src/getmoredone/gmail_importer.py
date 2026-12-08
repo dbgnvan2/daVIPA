@@ -30,6 +30,13 @@ from googleapiclient.discovery import build
 
 from .db_manager import DatabaseManager
 from .email_cleaning import clean_email_body
+from .google_calendar import (
+    OAUTH_CONSENT_TIMEOUT_SECONDS,
+    REQUEST_TIMEOUT_SECONDS,
+    ConsentNotCompleted,
+    WSGITimeoutError,
+    consent_timed_out_message,
+)
 from .models import ActionItem, ItemLink
 from .paths import app_data_dir_path, legacy_dot_dir
 
@@ -76,6 +83,29 @@ class GmailImportConfig:
     token_json: str = str(legacy_dot_dir() / "gmail_token.json")
 
 
+def _consent(cfg: GmailImportConfig) -> Credentials:
+    """Run the browser consent, with a ceiling on the wait.
+
+    Purpose: GCH-M1.4 -- neither of this module's two sign-in paths may wait
+             forever.
+    Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m1
+    Tests:   tests/test_calendar_oauth_bounds.py::test_gchm14_the_gmail_consent_wait_is_bounded_on_both_paths
+
+    One function because there were two identical ``run_local_server(port=0)``
+    calls below, and a guard added to one of two copies is a guard that will be
+    missing from the next copy (P5). The ceiling and the message are the
+    calendar's, imported rather than restated: this importer and the calendar
+    sign in the same way and should fail the same way.
+    """
+    flow = InstalledAppFlow.from_client_secrets_file(cfg.credentials_json, SCOPES)
+    try:
+        return flow.run_local_server(
+            port=0, timeout_seconds=OAUTH_CONSENT_TIMEOUT_SECONDS
+        )
+    except WSGITimeoutError as error:
+        raise ConsentNotCompleted(consent_timed_out_message()) from error
+
+
 def _load_creds(cfg: GmailImportConfig) -> Credentials:
     token_path = legacy_dot_dir() / "gmail_token.json"
     token_path.parent.mkdir(parents=True, exist_ok=True)
@@ -90,15 +120,38 @@ def _load_creds(cfg: GmailImportConfig) -> Credentials:
                 creds.refresh(Request())
             except Exception as e:
                 get_logger().warning(f"Could not refresh token: {e}. Re-authenticating...")
-                flow = InstalledAppFlow.from_client_secrets_file(cfg.credentials_json, SCOPES)
-                creds = flow.run_local_server(port=0)
+                creds = _consent(cfg)
         else:
-            flow = InstalledAppFlow.from_client_secrets_file(cfg.credentials_json, SCOPES)
-            creds = flow.run_local_server(port=0)
+            creds = _consent(cfg)
 
         token_path.write_text(creds.to_json(), encoding="utf-8")
 
     return creds
+
+
+def _build_service(creds):
+    """The Gmail client, with a timeout on its transport.
+
+    Purpose: GCH-M1.5 -- nothing in this module had a socket timeout, so a
+             half-open connection to Gmail hung the importer thread, and the
+             launchd run, with no ceiling at all.
+    Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m1
+    Tests:   tests/test_calendar_oauth_bounds.py::test_gchm15_the_gmail_transport_carries_a_timeout
+
+    The shape, the helpers and the degrade-rather-than-fail fallback are
+    ``google_calendar._build_service``'s: ``build`` takes credentials or an
+    http object, not both, so the timeout has to arrive as an authorized http.
+    """
+    try:
+        import httplib2
+        from google_auth_httplib2 import AuthorizedHttp
+    except ImportError:  # pragma: no cover - both ship with the API client
+        return build("gmail", "v1", credentials=creds, cache_discovery=False)
+
+    authorized = AuthorizedHttp(
+        creds, http=httplib2.Http(timeout=REQUEST_TIMEOUT_SECONDS)
+    )
+    return build("gmail", "v1", http=authorized, cache_discovery=False)
 
 
 def _header(headers: list[dict], name: str) -> Optional[str]:
@@ -179,7 +232,7 @@ def import_labeled_emails(db_path: Optional[str] = None, cfg: Optional[GmailImpo
 
     try:
         creds = _load_creds(cfg)
-        service = build("gmail", "v1", credentials=creds, cache_discovery=False)
+        service = _build_service(creds)
 
         user_id = cfg.gmail_user_id
         trigger_label_id = _get_or_create_label_id(service, user_id, cfg.trigger_label_name)

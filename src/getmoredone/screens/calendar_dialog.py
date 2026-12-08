@@ -3,6 +3,8 @@ Dialog for creating Google Calendar events linked to action items.
 """
 
 import customtkinter as ctk
+import gc
+import threading
 from datetime import datetime, timedelta, date
 from typing import Optional, TYPE_CHECKING
 
@@ -12,6 +14,12 @@ from ..theme import button_style, status_text_color
 
 if TYPE_CHECKING:
     from ..db_manager import DatabaseManager
+
+
+#: How often the Tk thread looks for the worker's result (GCH-M2.4). The same
+#: hand-off the Plan export uses, at the same order of interval: short enough
+#: that a create feels immediate, long enough not to spin.
+CREATE_POLL_INTERVAL_MS = 150
 
 
 def missing_credentials_message() -> str:
@@ -195,15 +203,21 @@ class CalendarEventDialog(ctk.CTkToplevel):
         btn_frame = ctk.CTkFrame(main_frame)
         btn_frame.pack(pady=(15, 0))
 
-        btn_create = ctk.CTkButton(
+        # Held on the instance, because a create now disables it for the
+        # length of the run and the poll gives it back (GCH-M2.1).
+        self.btn_create = ctk.CTkButton(
             btn_frame,
             text="Create Calendar Event",
             command=self.create_event,
             **button_style("primary"),
             width=180
         )
-        btn_create.pack(side="left", padx=5)
+        self.btn_create.pack(side="left", padx=5)
 
+        # Cancel stays enabled while a create runs (GCH-M3.5 / D4). The worker
+        # writes through its own connection, so closing early cannot lose the
+        # link -- and a window with no way out while something slow happens is
+        # the complaint this batch exists to answer.
         btn_cancel = ctk.CTkButton(btn_frame, text="Cancel", command=self.destroy, width=100)
         btn_cancel.pack(side="left", padx=5)
 
@@ -229,136 +243,305 @@ class CalendarEventDialog(ctk.CTkToplevel):
         new_date = increment_date(current_date, 1, settings.include_saturday, settings.include_sunday)
         self.set_date(new_date)
 
-    def create_event(self):
-        """Create the calendar event and link it to the action item."""
-        # Bound before the `try` so the close decision below is reachable from
-        # every arm, including the handlers.
-        created = False
+    def read_form(self):
+        """The form as a request, or None with the reason on the error label.
+
+        Purpose: GCH-M2.1 -- every refusal that can be decided without touching
+                 the network is decided here, on the Tk thread, before a worker
+                 exists.
+        Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+        Tests:   tests/test_calendar_dialog_worker.py::test_gchm23_each_refusal_gives_the_button_back
+
+        The validation, its order and every message are what ``create_event``
+        carried before the work moved to a worker thread.
+        """
+        from ..calendar_item_events import ItemEventRequest
+
+        event_title = self.title_entry.get().strip()
+        if not event_title:
+            self.error_label.configure(text="Event title is required")
+            return None
+
+        date_str = self.date_entry.get().strip()
         try:
-            # Validate inputs
-            event_title = self.title_entry.get().strip()
-            if not event_title:
-                self.error_label.configure(text="Event title is required")
-                return
+            event_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+        except ValueError:
+            self.error_label.configure(text="Invalid date format. Use YYYY-MM-DD")
+            return None
 
-            date_str = self.date_entry.get().strip()
-            try:
-                event_date = datetime.strptime(date_str, "%Y-%m-%d").date()
-            except ValueError:
-                self.error_label.configure(text="Invalid date format. Use YYYY-MM-DD")
-                return
+        try:
+            hour = int(self.hour_entry.get())
+            minute = int(self.minute_entry.get())
 
-            # Parse time
-            try:
-                hour = int(self.hour_entry.get())
-                minute = int(self.minute_entry.get())
+            # Convert to 24-hour format
+            if self.ampm_var.get() == "PM" and hour != 12:
+                hour += 12
+            elif self.ampm_var.get() == "AM" and hour == 12:
+                hour = 0
 
-                # Convert to 24-hour format
-                if self.ampm_var.get() == "PM" and hour != 12:
-                    hour += 12
-                elif self.ampm_var.get() == "AM" and hour == 12:
-                    hour = 0
+            if not (0 <= hour <= 23) or not (0 <= minute <= 59):
+                raise ValueError()
 
-                if not (0 <= hour <= 23) or not (0 <= minute <= 59):
-                    raise ValueError()
+        except (ValueError, AttributeError):
+            self.error_label.configure(text="Invalid time. Hour: 1-12, Minute: 0-59")
+            return None
 
-            except (ValueError, AttributeError):
-                self.error_label.configure(text="Invalid time. Hour: 1-12, Minute: 0-59")
-                return
+        try:
+            duration = int(self.duration_entry.get())
+            if duration <= 0:
+                raise ValueError()
+        except ValueError:
+            self.error_label.configure(text="Invalid duration. Must be a positive number")
+            return None
 
-            # Parse duration
-            try:
-                duration = int(self.duration_entry.get())
-                if duration <= 0:
-                    raise ValueError()
-            except ValueError:
-                self.error_label.configure(text="Invalid duration. Must be a positive number")
-                return
+        start_datetime = datetime.combine(event_date, datetime.min.time())
+        start_datetime = start_datetime.replace(hour=hour, minute=minute)
 
-            # Combine date and time
-            start_datetime = datetime.combine(event_date, datetime.min.time())
-            start_datetime = start_datetime.replace(hour=hour, minute=minute)
+        attendees_str = self.attendees_entry.get().strip()
+        attendees = [
+            email.strip() for email in attendees_str.split(",") if email.strip()
+        ] if attendees_str else []
 
-            description = self.description_text.get("1.0", "end").strip() or None
-            location = self.location_entry.get().strip() or None
+        return ItemEventRequest(
+            item_id=self.item_id,
+            summary=event_title,
+            start=start_datetime,
+            duration_minutes=duration,
+            description=self.description_text.get("1.0", "end").strip() or None,
+            location=self.location_entry.get().strip() or None,
+            attendees=attendees or None,
+        )
 
-            # Parse attendees
-            attendees = []
-            attendees_str = self.attendees_entry.get().strip()
-            if attendees_str:
-                attendees = [email.strip() for email in attendees_str.split(",") if email.strip()]
+    def calendar_client(self):
+        """The calendar client this dialog creates with.
 
-            # Create calendar event
-            from ..google_calendar import GoogleCalendarManager
+        Purpose: GCH-M4.1 -- the seam that keeps tests off the network, and the
+                 one place in the app allowed to open a browser consent.
+        Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m4
+        Tests:   tests/test_calendar_dialog_worker.py::test_gchm41_the_dialog_may_still_sign_in
 
-            # Check if Google Calendar is available
-            if not GoogleCalendarManager.is_available():
-                self.error_label.configure(
-                    text="Google Calendar libraries not installed.\n"
-                         "Run: pip install -r requirements.txt"
-                )
-                return
+        Interactive on purpose: this dialog is an explicit user gesture, which
+        is what ``not_connected_message`` sends people here for. It is called
+        on the worker thread, never on the Tk thread -- constructing the
+        manager is what signs in, and that wait is why this batch exists. The
+        wait itself is bounded by ``OAUTH_CONSENT_TIMEOUT_SECONDS``.
+        """
+        factory = getattr(self, "calendar_client_factory", None)
+        if factory is not None:
+            return factory()
 
-            # Check for credentials
-            if not GoogleCalendarManager.has_credentials():
-                self.error_label.configure(text=missing_credentials_message())
-                return
+        from ..google_calendar import GoogleCalendarManager
 
-            self.error_label.configure(text="Creating calendar event...")
-            self.update()
+        return GoogleCalendarManager()
 
-            # Create the event
-            calendar_mgr = GoogleCalendarManager()
-            event_result = calendar_mgr.create_event(
-                summary=event_title,
-                start_datetime=start_datetime,
-                duration_minutes=duration,
-                description=description,
-                location=location,
-                attendees=attendees if attendees else None
+    def create_event(self):
+        """Start the create on a worker thread, and report when it lands.
+
+        Purpose: GCH-M2 -- the button's whole behaviour.
+        Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+        Tests:   tests/test_calendar_dialog_worker.py::test_gchm22_the_create_runs_off_the_tk_thread
+
+        Everything slow is on the worker. This body used to run the sign-in and
+        the API call inline, in a Tk callback: an interrupted browser consent
+        left ``flow.run_local_server`` waiting on the Tk thread for a redirect
+        that never came, and with it every window in the application (GCH-F1).
+        Even a healthy run blocked the interface for as long as a refresh and
+        three retries took (GCH-F2).
+
+        Order, as in the Plan export: the button is disabled before anything
+        fallible runs, and every refusal gives it back.
+        """
+        if getattr(self, "_create_running", False):
+            return
+
+        request = self.read_form()
+        if request is None:
+            return
+
+        from ..google_calendar import GoogleCalendarManager
+
+        if not GoogleCalendarManager.is_available():
+            self.error_label.configure(
+                text="Google Calendar libraries not installed.\n"
+                     "Run: pip install -r requirements.txt"
+            )
+            return
+
+        if not GoogleCalendarManager.has_credentials():
+            self.error_label.configure(text=missing_credentials_message())
+            return
+
+        self._create_running = True
+        self._create_result = None
+        self._create_thread = None
+        self.btn_create.configure(state="disabled")
+
+        try:
+            # Captured on the thread that owns them. The worker opens its own
+            # database connection from the path; this dialog's belongs to Tk.
+            db_path = self.db_manager.db.db_path
+
+            # Imported here, on the Tk thread, and closed over: a worker that
+            # had to import while handling its own exception could meet an
+            # unbound name instead of reporting (the same lesson as the Plan
+            # export's worker).
+            from ..calendar_item_events import (
+                create_event_for_item, EventLinkMissing, ItemMissing,
+            )
+            from ..google_calendar import ConsentNotCompleted
+
+            # The failures that write their own full sentence, including what
+            # to do next. Prefixing these with "Calendar error:" would bury it.
+            speaks_for_itself = (
+                ConsentNotCompleted, EventLinkMissing, ItemMissing,
             )
 
-            # Store the calendar link as an ItemLink
-            calendar_url = event_result.get('htmlLink')
-            event_id = event_result.get('id')
+            def work():
+                # Nothing in here touches a widget. Tk is not thread-safe, and
+                # that includes ``after``: a worker that scheduled its own
+                # callback would be calling into the Tcl interpreter from a
+                # second thread. The worker leaves its result in an attribute
+                # and the Tk thread collects it (``_poll_create``).
+                try:
+                    outcome = create_event_for_item(
+                        request, client=self.calendar_client(), db_path=db_path
+                    )
+                    # Inside the try: the result is recorded before anything
+                    # else can fail.
+                    self._create_result = ("outcome", outcome)
+                except FileNotFoundError as error:
+                    self._create_result = ("error", str(error))
+                except RuntimeError as error:
+                    if isinstance(error, speaks_for_itself):
+                        self._create_result = ("error", str(error))
+                    else:
+                        self._create_result = (
+                            "error", f"Calendar error: {error}"
+                        )
+                except Exception as error:  # noqa: BLE001 - P15: the worker has
+                    # a top-level guard, or a failure here is a silent no-op
+                    # with a button that never comes back.
+                    self._create_result = ("error", f"Unexpected error: {error}")
 
-            if calendar_url:
-                from ..models import ItemLink
-                link = ItemLink(
-                    item_id=self.item_id,
-                    url=calendar_url,
-                    label=f"Calendar: {event_title}",
-                    link_type="google_calendar"
+            # Drain pending finalizers on the thread that owns Tk, before the
+            # worker exists -- see the same call in the Plan export: a
+            # CustomTkinter font's ``__del__`` calls into Tcl from whichever
+            # thread next allocates, and that blocking the worker means the
+            # create never reports.
+            gc.collect()
+
+            self.error_label.configure(text="Creating calendar event...")
+            self._create_thread = threading.Thread(target=work, daemon=True)
+            self._create_thread.start()
+            self._schedule_create_poll()
+        except Exception as error:  # noqa: BLE001 - a refusal, not a crash
+            # The whole block, not just the thread start: the button is already
+            # disabled and ``_create_running`` already True, so anything raised
+            # before the poll is scheduled would leave the dialog dead with no
+            # code path to revive it.
+            self._finish_create_refusal(
+                f"Could not start the calendar event: {error}"
+            )
+
+    def _schedule_create_poll(self):
+        """Ask the Tk thread to look for the worker's result shortly."""
+        try:
+            self._create_poll_id = self.after(
+                CREATE_POLL_INTERVAL_MS, self._poll_create
+            )
+        except Exception:  # noqa: BLE001 - the dialog is gone; nothing to tell
+            self._create_poll_id = None
+
+    def _poll_create(self):
+        """Collect the worker's result on the Tk thread, or come back later.
+
+        Purpose: GCH-M2.4, GCH-M2.5 -- the hand-off, and the case where there
+                 is nothing to hand over.
+        Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+        Tests:   tests/test_calendar_dialog_worker.py::test_gchm25_a_worker_that_vanishes_is_reported
+        """
+        self._create_poll_id = None
+
+        # The dialog may have been closed while the worker ran (D4). The write
+        # has already happened on the worker's own connection, so there is
+        # nothing to rescue here -- and configuring a destroyed widget would
+        # raise inside a Tk callback.
+        if not self._still_open():
+            return
+
+        result = self._create_result
+        if result is None:
+            thread = getattr(self, "_create_thread", None)
+            if thread is not None and thread.is_alive():
+                self._schedule_create_poll()
+                return
+            # Read again, and only then give up: the worker records its result
+            # and *then* exits, so a result landing between the read above and
+            # the liveness check would otherwise be reported as a failure over
+            # a create that had just succeeded (P1).
+            result = self._create_result
+            if result is None:
+                self._finish_create_refusal(
+                    "The calendar event stopped without reporting a result"
                 )
-                self.db_manager.add_item_link(link)
+                return
 
-                # Update the action item to mark it as a meeting and store the meeting time
-                self.item.is_meeting = True
-                self.item.meeting_start_time = start_datetime.isoformat()
-                self.db_manager.update_action_item(self.item)
+        self._create_result = None
+        kind, payload = result
+        if kind == "outcome":
+            self._report_created(payload)
+        else:
+            self._finish_create_refusal(payload)
 
-                # Open the calendar event in browser (htmlLink already points to the event)
-                import webbrowser
-                webbrowser.open(calendar_url)
+    def _report_created(self, outcome):
+        """A created event: open it, hand the link back, close.
 
-                self.result = calendar_url
-                created = True
-            else:
-                self.error_label.configure(text="Event created but no link returned")
+        The browser tab and ``self.result`` are what the opener reads
+        (``item_editor.create_calendar_event``), so they stay on the Tk side
+        with the rest of the reporting.
+        """
+        self._create_running = False
+        self.result = outcome.url
 
-        except FileNotFoundError as e:
-            self.error_label.configure(text=str(e))
-        except RuntimeError as e:
-            self.error_label.configure(text=f"Calendar error: {str(e)}")
-        except Exception as e:
-            self.error_label.configure(text=f"Unexpected error: {str(e)}")
+        # Before the destroy, and guarded: the event, its link and the item's
+        # meeting flags are already written by the time this runs, so a failure
+        # to open a browser must not be painted as a failed create (P6).
+        try:
+            import webbrowser
 
-        # MOD: the close is outside the `try`, because all three handlers above
-        # report on a label belonging to this dialog. By the time it runs the
-        # event exists in Google, the ItemLink is written and the item is marked
-        # a meeting, so a TclError out of teardown used to be caught by the last
-        # handler and painted as "Unexpected error: ..." onto a widget on its
-        # way out -- completed work reported as a failure, invisibly, and a
-        # retry books the meeting twice (P6).
-        if created:
-            self.destroy()
+            webbrowser.open(outcome.url)
+        except Exception:  # noqa: BLE001 - the event exists either way
+            pass
+
+        self.destroy()
+
+    def _finish_create_refusal(self, message: str):
+        """Say what went wrong and give the button back."""
+        self._create_running = False
+        if not self._still_open():
+            return
+        self.btn_create.configure(state="normal")
+        self.error_label.configure(text=message)
+
+    def _still_open(self) -> bool:
+        """Whether this dialog's widgets are still there to be written to."""
+        try:
+            return bool(self.winfo_exists())
+        except Exception:  # noqa: BLE001 - a dead interpreter counts as gone
+            return False
+
+    def destroy(self):
+        """Close, cancelling a poll that would otherwise fire on a dead widget.
+
+        A create in flight is deliberately *not* stopped (D4): it owns its own
+        database connection, so the event and its link still land. What is
+        cancelled is this dialog's scheduled callback.
+        """
+        poll_id = getattr(self, "_create_poll_id", None)
+        if poll_id is not None:
+            self._create_poll_id = None
+            try:
+                self.after_cancel(poll_id)
+            except Exception:  # noqa: BLE001 - already fired, or already gone
+                pass
+        super().destroy()

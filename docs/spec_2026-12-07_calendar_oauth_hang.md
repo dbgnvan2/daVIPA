@@ -148,6 +148,17 @@ one function — `create_event_for_item(...)` — holding what
 `calendar_dialog.create_event` does today between its validation and its
 reporting. It is testable with a fake client and no Tk.
 
+**It is an extraction, not a new feature** (scope check, 2026-12-08). The moved
+code keeps its present behaviour exactly: one `ItemLink` of type
+`google_calendar` labelled `Calendar: <title>`, `is_meeting` set,
+`meeting_start_time` set from the chosen start, and the "Event created but no
+link returned" case still writing nothing and reporting (see GCH-A7 in §6 — that
+case leaves an event on the calendar the app does not know about, which is
+pre-existing and deliberately not changed here). What does change is the
+connection it writes through (D3) and the thread it runs on. `webbrowser.open`
+on the created event stays on the Tk side with the rest of the reporting, where
+it is today.
+
 **D4 — closing the dialog mid-run is allowed, and does not cancel the work.**
 Cancel stays enabled while a create runs; the Create button is disabled. The
 worker finishes, writes, and exits; the item editor's refresh is driven by
@@ -340,6 +351,12 @@ an unbounded wait. To be added to `BACKLOG.md` as part of the batch.
   `~/.claude/standards/file-maintainability.md`. This batch adds a constant and
   removes ~35 lines of dead fallback, so the direction is right; a split is its
   own change.
+- **GCH-A7 — an event created without an `htmlLink` is orphaned (low).**
+  `calendar_dialog.py:346-347` reports "Event created but no link returned" and
+  writes nothing, so the event exists on the calendar with no link in the app
+  and a retry books it twice. Preserved verbatim by this batch (D3's extraction
+  is an extraction); the honest fix is to read the event back by the id the
+  insert already carries (`_new_event_id`, `google_calendar.py:284`).
 - **CE-A3 and CE-A4 remain filed and remain unfixed** — this batch does not
   change the constructor's meaning, and it does not unify the dialog's create
   with the day export (if anything D3 makes a later unification easier, since

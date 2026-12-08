@@ -24,6 +24,18 @@ try:
 except ImportError:
     GOOGLE_CALENDAR_AVAILABLE = False
 
+try:
+    from google_auth_oauthlib.flow import WSGITimeoutError
+except ImportError:
+    # The class names what ``run_local_server`` raises when its wait runs out.
+    # It derives from ``AttributeError`` -- the error the older releases this
+    # repo's pin still allows (``google-auth-oauthlib>=1.2.0``) raise bare from
+    # the same place -- so falling back to the base keeps the timeout
+    # catchable there rather than letting it reach the user as "Unexpected
+    # error: 'NoneType' object has no attribute ...". Also the case when the
+    # Google libraries are absent altogether.
+    WSGITimeoutError = AttributeError
+
 
 # If modifying these scopes, delete the token.pickle file.
 SCOPES = ['https://www.googleapis.com/auth/calendar']
@@ -46,6 +58,20 @@ BLOCK_DATE_PROPERTY = 'gmd_block_date'
 #: this the transport waits indefinitely, which in a desktop app means a
 #: background thread that never finishes and a button that never comes back.
 REQUEST_TIMEOUT_SECONDS = 30
+
+#: How long the browser consent may be waited on before the sign-in is given
+#: up on (GCH-M1.1). ``run_local_server`` defaults ``timeout_seconds`` to None,
+#: which makes ``handle_request()`` wait for a redirect that never arrives when
+#: the user closes the consent tab -- and it waits on whichever thread called
+#: it. On the Tk thread that is the whole application frozen with no dialog and
+#: no way out but killing the process, which is the bug this constant exists to
+#: close.
+#: Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m1
+#: Tests: tests/test_calendar_oauth_bounds.py::test_gchm11_the_consent_wait_carries_a_timeout
+#:
+#: Long enough to pick an account and read a consent screen, short enough that
+#: an abandoned one clears itself while the user is still watching.
+OAUTH_CONSENT_TIMEOUT_SECONDS = 180
 
 #: Retries, and what is worth retrying. 429 and the 5xx family are the
 #: calendar saying "not now"; everything else is it saying "no", and retrying
@@ -113,6 +139,21 @@ class CalendarForbidden(RuntimeError):
     """
 
 
+class ConsentNotCompleted(RuntimeError):
+    """The browser consent was never finished, and the wait was given up on.
+
+    Purpose: GCH-M1.2 -- an interrupted sign-in is a reportable outcome, not a
+             thread that never comes back.
+    Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m1
+    Tests:   tests/test_calendar_oauth_bounds.py::test_gchm12_an_abandoned_consent_is_reported_not_waited_on
+
+    A ``RuntimeError`` on purpose: every caller that already reports a
+    ``RuntimeError`` from the sign-in -- the item dialog, the export worker,
+    the two importers -- reports this without being changed. What it adds is a
+    class the dialog can name to say "try again" rather than "calendar error".
+    """
+
+
 class AuthenticationRequired(Exception):
     """Signing in is needed, and this caller is not allowed to ask for it.
 
@@ -127,6 +168,31 @@ class AuthenticationRequired(Exception):
     disabled button and a status line with it (P1, P15). A caller that cannot
     show either asks for ``allow_interactive=False`` and handles this.
     """
+
+
+def consent_timed_out_message() -> str:
+    """The text shown when a browser sign-in was not finished in time.
+
+    Purpose: GCH-M5.1 -- say which step did not finish and that it can be
+             repeated, because "Calendar error: Timed out waiting for response
+             from authorization server" names neither.
+    Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m5
+    Tests:   tests/test_calendar_oauth_bounds.py::test_gchm51_the_timeout_message_says_what_to_do
+
+    A module-level function rather than an inline f-string, for the reason
+    ``calendar_dialog.missing_credentials_message`` is one: a test asserting on
+    a string it builds itself passes for every possible string.
+    """
+    minutes = OAUTH_CONSENT_TIMEOUT_SECONDS // 60
+    waited = f"{minutes} minute{'s' if minutes != 1 else ''}" if minutes else (
+        f"{OAUTH_CONSENT_TIMEOUT_SECONDS} seconds"
+    )
+    return (
+        "Google sign-in was not completed, so nothing was created.\n"
+        f"The browser consent was waited on for {waited} and no answer came "
+        "back — the tab may have been closed, or access may have been denied.\n"
+        "Try again, and finish the sign-in in the browser window that opens."
+    )
 
 
 def _transport_errors() -> tuple:
@@ -460,13 +526,36 @@ class GoogleCalendarManager:
                 _say("\n" + "="*60)
                 _say("GOOGLE CALENDAR AUTHENTICATION REQUIRED")
                 _say("="*60)
-                _say("\nAttempting to open browser for authentication...")
-                _say("If browser doesn't open, you'll see a URL to visit manually.\n")
+                _say("\nOpening a browser for authentication...")
+                _say(
+                    "Finish the sign-in there within "
+                    f"{OAUTH_CONSENT_TIMEOUT_SECONDS} seconds.\n"
+                )
 
                 flow = InstalledAppFlow.from_client_secrets_file(
                     self.credentials_file, SCOPES)
 
-                # Try local server method first (opens browser)
+                # GCH-M1.1/M1.2 -- the consent wait has a ceiling, and running
+                # out of it is reported.
+                #
+                # ``timeout_seconds`` is the whole fix. Without it
+                # ``run_local_server`` sets the loopback server's timeout to
+                # None and blocks in ``handle_request()`` until a redirect
+                # arrives; a user who closes the consent tab sends none, so the
+                # calling thread never comes back. On the Tk thread -- which is
+                # where the item dialog called this from -- that is every
+                # window in the app frozen for the life of the process.
+                #
+                # What used to be here instead: a bare ``except`` that fell
+                # back to printing an auth URL and calling
+                # ``input("Enter the authorization code: ")``. That flow could
+                # not work -- it is Google's out-of-band flow, retired for
+                # Desktop clients in 2022, and ``run_local_server`` closes the
+                # redirect server in a ``finally`` before raising, so the
+                # ``redirect_uri`` the code would be exchanged against is
+                # already gone -- and ``input()`` is a second unbounded wait,
+                # on a console a double-clicked app does not have (GCH-F3).
+                # Deleting it removes no working capability.
                 try:
                     # Force consent prompt to avoid browser OAuth cache issues
                     # This ensures we use the correct client_id even if browser has cached old session
@@ -474,48 +563,18 @@ class GoogleCalendarManager:
                         port=0,
                         open_browser=True,
                         success_message='Authentication successful! You can close this window.',
-                        prompt='consent'  # Force re-consent to avoid cached OAuth sessions
+                        prompt='consent',  # Force re-consent to avoid cached OAuth sessions
+                        timeout_seconds=OAUTH_CONSENT_TIMEOUT_SECONDS,
                     )
-                    _say("\n✅ Authentication successful via browser!")
+                except WSGITimeoutError as error:
+                    # Named, not caught as ``AttributeError``: the class is what
+                    # the library raises when the wait runs out, and the base
+                    # would also swallow a genuine attribute bug inside the
+                    # flow.
+                    _say("\n⚠️  Sign-in was not completed in time.")
+                    raise ConsentNotCompleted(consent_timed_out_message()) from error
 
-                except Exception as e:
-                    _say(f"\n⚠️  Browser authentication failed: {e}")
-                    _say("\nFalling back to manual authentication...")
-                    _say("\nPlease follow these steps:")
-                    _say("1. Visit the URL shown below in a browser")
-                    _say("2. Sign in with your Google account")
-                    _say("3. Click 'Allow' to grant calendar access")
-                    _say("4. Copy the authorization code shown")
-                    _say("5. Paste the code below when prompted\n")
-
-                    try:
-                        # Get the authorization URL
-                        auth_url, _ = flow.authorization_url(prompt='consent')
-                        _say(f"Visit this URL:\n{auth_url}\n")
-
-                        # Prompt for code
-                        code = input("Enter the authorization code: ").strip()
-
-                        # Exchange code for credentials
-                        flow.fetch_token(code=code)
-                        creds = flow.credentials
-                        _say("\n✅ Authentication successful via manual code entry!")
-
-                    except KeyboardInterrupt:
-                        raise RuntimeError("\nAuthentication cancelled by user.")
-                    except Exception as manual_error:
-                        raise RuntimeError(
-                            f"Manual authentication failed.\n"
-                            f"Browser error: {e}\n"
-                            f"Manual auth error: {manual_error}\n\n"
-                            f"Troubleshooting:\n"
-                            f"1. Check that credentials.json is valid\n"
-                            f"2. Ensure Google Calendar API is enabled in Google Cloud Console\n"
-                            f"3. Verify OAuth consent screen is configured\n"
-                            f"4. Make sure you copied the full authorization code\n"
-                            f"5. Try running this on a machine with a web browser\n"
-                            f"6. Check network/firewall settings"
-                        )
+                _say("\n✅ Authentication successful via browser!")
 
             # Save the credentials for next run.
             #
