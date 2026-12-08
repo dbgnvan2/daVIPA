@@ -1,0 +1,623 @@
+"""GCH-M2 / GCH-M4 — the Create button does nothing slow on the Tk thread.
+
+Spec: docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+
+The reported bug: ``create_event`` was a Tk callback that built the calendar
+client inline, so an interrupted browser consent left the Tk thread inside
+``run_local_server`` waiting for a redirect that never came — every window in
+the application frozen until the process was killed.
+
+These drive the real dialog with a fake client. The worker is joined and the
+poll is called directly, rather than pumping the event loop, so nothing here
+depends on timing. No window is mapped: the root is withdrawn, as everywhere
+else in this suite.
+"""
+
+from __future__ import annotations
+
+import threading
+from datetime import datetime
+
+import customtkinter as ctk
+import pytest
+
+from src.getmoredone import google_calendar as gc
+from src.getmoredone.db_manager import DatabaseManager
+from src.getmoredone.models import ActionItem
+from src.getmoredone.screens.calendar_dialog import (
+    CalendarEventDialog,
+    missing_credentials_message,
+)
+
+
+@pytest.fixture
+def root():
+    window = ctk.CTk()
+    window.withdraw()
+    yield window
+    window.destroy()
+
+
+@pytest.fixture
+def db(tmp_path):
+    """A real manager on a tmp_path database, with one item in it.
+
+    Explicit ``db_path``: the default resolves to the user's real application
+    database and ``__init__`` migrates it.
+    """
+    manager = DatabaseManager(db_path=str(tmp_path / "dialog.db"))
+    manager.item_id = manager.create_action_item(
+        ActionItem(who="Self", title="Write the brief")
+    )
+    yield manager
+    manager.close()
+
+
+@pytest.fixture
+def connected(monkeypatch):
+    """Libraries present and credentials on disk, without either being true."""
+    monkeypatch.setattr(
+        gc.GoogleCalendarManager, "is_available", staticmethod(lambda: True)
+    )
+    monkeypatch.setattr(
+        gc.GoogleCalendarManager,
+        "has_credentials",
+        staticmethod(lambda credentials_file=None: True),
+    )
+
+
+class _FakeClient:
+    """A calendar that answers, and remembers which thread asked."""
+
+    def __init__(self, event=None, raises=None, gate=None):
+        self._event = event if event is not None else {
+            "id": "evt-1",
+            "htmlLink": "https://calendar.google.com/event?eid=evt-1",
+        }
+        self._raises = raises
+        self._gate = gate
+        self.threads = []
+
+    def create_event(self, **kwargs):
+        self.threads.append(threading.get_ident())
+        if self._gate is not None:
+            self._gate.wait(timeout=5)
+        if self._raises is not None:
+            raise self._raises
+        return self._event
+
+
+def _open(root, db, **kwargs):
+    """The dialog, filled in enough to create, with the browser stubbed out."""
+    dialog = CalendarEventDialog(root, db, db.item_id, **kwargs)
+    dialog.date_entry.delete(0, "end")
+    dialog.date_entry.insert(0, "2026-12-09")
+    # The created event is opened in a browser by the reporting half; nothing
+    # in a test may open one.
+    dialog._opened = []
+    return dialog
+
+
+@pytest.fixture
+def no_browser(monkeypatch):
+    import webbrowser
+
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda url, *a, **k: opened.append(url))
+    return opened
+
+
+def _settle(dialog):
+    """Let the worker finish, then run the poll on this (the Tk) thread."""
+    thread = dialog._create_thread
+    assert thread is not None, "no worker was started"
+    thread.join(timeout=5)
+    assert not thread.is_alive(), "the worker did not finish"
+    dialog._poll_create()
+
+
+# --- GCH-M2.1 / M2.2 — the button, and the thread ---------------------------
+
+
+def test_gchm21_the_button_disables_before_the_work_starts(
+    root, db, connected, no_browser
+):
+    """GCH-M2.1 — Create is disabled while the create runs.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    Observed while the worker is held open, not after it has finished: a
+    disable-then-enable that happened entirely inside one callback would be
+    invisible to the user and would also pass a weaker test.
+    """
+    gate = threading.Event()
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient(gate=gate)
+    try:
+        dialog.create_event()
+
+        assert dialog.btn_create.cget("state") == "disabled"
+        assert dialog._create_running is True
+
+        gate.set()
+        _settle(dialog)
+    finally:
+        gate.set()
+        if dialog.winfo_exists():
+            dialog.destroy()
+
+
+def test_gchm22_the_create_runs_off_the_tk_thread(root, db, connected, no_browser):
+    """GCH-M2.2 — the client is built and called on a worker, never on Tk.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    This is the fix itself. Building the client is what signs in, and signing
+    in waits on a browser; the thread that does it must not be the one running
+    the event loop. Both the factory and the API call record their thread.
+    """
+    tk_thread = threading.get_ident()
+    client = _FakeClient()
+    factory_threads = []
+
+    dialog = _open(root, db)
+
+    def factory():
+        factory_threads.append(threading.get_ident())
+        return client
+
+    dialog.calendar_client_factory = factory
+    try:
+        dialog.create_event()
+        _settle(dialog)
+
+        assert factory_threads and tk_thread not in factory_threads, (
+            "the client was built on the Tk thread — signing in there is the "
+            "freeze this batch removes"
+        )
+        assert client.threads and tk_thread not in client.threads
+    finally:
+        if dialog.winfo_exists():
+            dialog.destroy()
+
+
+def test_gchm22a_a_created_event_closes_the_dialog_and_hands_back_the_link(
+    root, db, connected, no_browser
+):
+    """GCH-M2.2 — the opener still gets ``result``, and the tab still opens.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    ``item_editor.create_calendar_event`` reads ``dialog.result`` after
+    ``wait_window`` to decide whether to reload the item, so the move to a
+    worker must not change what it finds.
+    """
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+    dialog.create_event()
+    _settle(dialog)
+
+    assert dialog.result == "https://calendar.google.com/event?eid=evt-1"
+    assert no_browser == [dialog.result]
+    assert not dialog.winfo_exists(), "a created event closes the dialog"
+
+
+# --- GCH-M2.3 — every refusal gives the button back -------------------------
+
+
+@pytest.mark.parametrize(
+    "spoil, expected",
+    [
+        (lambda d: d.title_entry.delete(0, "end"), "Event title is required"),
+        (
+            lambda d: (d.date_entry.delete(0, "end"), d.date_entry.insert(0, "nope")),
+            "Invalid date format. Use YYYY-MM-DD",
+        ),
+        (
+            lambda d: (d.hour_entry.delete(0, "end"), d.hour_entry.insert(0, "99")),
+            "Invalid time. Hour: 1-12, Minute: 0-59",
+        ),
+        (
+            lambda d: (
+                d.duration_entry.delete(0, "end"), d.duration_entry.insert(0, "0")
+            ),
+            "Invalid duration. Must be a positive number",
+        ),
+    ],
+)
+def test_gchm23_each_refusal_gives_the_button_back(
+    root, db, connected, spoil, expected
+):
+    """GCH-M2.3 — a refused form says why, starts nothing, stays usable.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    The messages are the ones the dialog carried before the work moved, so a
+    refactor that silently reworded them fails here.
+    """
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: pytest.fail(
+        "a refused form reached the calendar"
+    )
+    try:
+        spoil(dialog)
+        dialog.create_event()
+
+        assert dialog.error_label.cget("text") == expected
+        assert dialog.btn_create.cget("state") == "normal"
+        assert getattr(dialog, "_create_thread", None) is None
+        assert getattr(dialog, "_create_running", False) is False
+    finally:
+        dialog.destroy()
+
+
+def test_gchm23a_missing_credentials_refuse_before_any_worker(root, db, monkeypatch):
+    """GCH-M2.3 — no ``credentials.json`` is still a refusal, not a sign-in.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+    """
+    monkeypatch.setattr(
+        gc.GoogleCalendarManager, "is_available", staticmethod(lambda: True)
+    )
+    monkeypatch.setattr(
+        gc.GoogleCalendarManager,
+        "has_credentials",
+        staticmethod(lambda credentials_file=None: False),
+    )
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: pytest.fail("it tried to sign in")
+    try:
+        dialog.create_event()
+
+        assert dialog.error_label.cget("text") == missing_credentials_message()
+        assert dialog.btn_create.cget("state") == "normal"
+        assert getattr(dialog, "_create_thread", None) is None
+    finally:
+        dialog.destroy()
+
+
+# --- GCH-M2.4 / M2.5 — the hand-off ----------------------------------------
+
+
+def test_gchm24_the_worker_touches_no_widget(root, db, connected, no_browser):
+    """GCH-M2.4 — the worker leaves a result; the Tk thread does the reporting.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    Proved by the gap: after the worker has finished and before the poll runs,
+    the label still reads what the Tk thread last set and the dialog is still
+    open. A worker that wrote to widgets itself — or called ``after`` — would
+    have changed one of those, and calling into Tcl from a second thread is
+    what wedges this app.
+    """
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+    try:
+        dialog.create_event()
+        dialog._create_thread.join(timeout=5)
+
+        assert dialog._create_result is not None, "the worker reported"
+        assert dialog.error_label.cget("text") == "Creating calendar event..."
+        assert dialog.winfo_exists(), "only the poll may close the dialog"
+        assert dialog.result is None
+
+        dialog._poll_create()
+        assert dialog.result is not None
+    finally:
+        if dialog.winfo_exists():
+            dialog.destroy()
+
+
+def test_gchm24a_the_poll_is_scheduled_on_the_tk_thread(root, db, connected):
+    """GCH-M2.4 — starting a create schedules the collection.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    Without a scheduled poll the worker's result is never collected and the
+    button never comes back, which is the failure mode this whole shape exists
+    to avoid.
+    """
+    gate = threading.Event()
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient(gate=gate)
+    try:
+        dialog.create_event()
+        assert dialog._create_poll_id is not None
+    finally:
+        gate.set()
+        dialog._create_thread.join(timeout=5)
+        dialog.destroy()
+
+
+def test_gchm25_a_worker_that_vanishes_is_reported(root, db, connected):
+    """GCH-M2.5 — a dead worker with no result ends in a message, not silence.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    Close to unreachable, because the worker has a top-level guard — and a
+    button that never comes back is the worst possible way to find out it was
+    reached.
+    """
+    dialog = _open(root, db)
+    try:
+        dialog._create_running = True
+        dialog._create_result = None
+        dialog._create_thread = threading.Thread(target=lambda: None)
+        dialog._create_thread.start()
+        dialog._create_thread.join(timeout=5)
+        dialog.btn_create.configure(state="disabled")
+
+        dialog._poll_create()
+
+        assert dialog.error_label.cget("text") == (
+            "The calendar event stopped without reporting a result"
+        )
+        assert dialog.btn_create.cget("state") == "normal"
+        assert dialog._create_running is False
+    finally:
+        dialog.destroy()
+
+
+def test_gchm25a_a_result_that_lands_between_the_two_reads_is_not_a_failure(
+    root, db, connected, no_browser
+):
+    """GCH-M2.5 — the double read, so a finished create is never called dead.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    The worker records its result and *then* exits, so there is a window where
+    the result is absent on the first read and the thread is already finished.
+    Simulated by a thread that is dead before the poll runs, with the result
+    arriving between the two reads.
+    """
+    from src.getmoredone.calendar_item_events import ItemEventOutcome
+
+    dialog = _open(root, db)
+    try:
+        dead = threading.Thread(target=lambda: None)
+        dead.start()
+        dead.join(timeout=5)
+        dialog._create_running = True
+        dialog._create_thread = dead
+        dialog.btn_create.configure(state="disabled")
+
+        landing = ItemEventOutcome(url="https://example.test/evt", event_id="e")
+        reads = []
+        real_dict = dialog.__dict__
+
+        class _Late:
+            """None on the first read, the outcome on the second."""
+
+            def __get__(self, obj, owner=None):
+                reads.append(1)
+                return None if len(reads) == 1 else ("outcome", landing)
+
+        type(dialog)._create_result = _Late()
+        try:
+            dialog._poll_create()
+        finally:
+            del type(dialog)._create_result
+            real_dict.pop("_create_result", None)
+
+        assert dialog.result == "https://example.test/evt"
+        assert "stopped without reporting" not in dialog.error_label.cget("text")
+    finally:
+        if dialog.winfo_exists():
+            dialog.destroy()
+
+
+# --- GCH-M2.6 — the reported bug, as the user sees it afterwards -------------
+
+
+def test_gchm26_an_abandoned_consent_reaches_the_error_label(
+    root, db, connected
+):
+    """GCH-M2.6 — an interrupted sign-in leaves a usable dialog and a reason.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    The whole bug, end to end: the sign-in is abandoned, and instead of a
+    frozen application the user gets the dialog back with the message that
+    says to try again. The message is not prefixed with "Calendar error:" —
+    it already names the step and the remedy.
+    """
+    dialog = _open(root, db)
+
+    def factory():
+        raise gc.ConsentNotCompleted(gc.consent_timed_out_message())
+
+    dialog.calendar_client_factory = factory
+    try:
+        dialog.create_event()
+        _settle(dialog)
+
+        assert dialog.error_label.cget("text") == gc.consent_timed_out_message()
+        assert dialog.btn_create.cget("state") == "normal"
+        assert dialog.winfo_exists(), "a failed sign-in leaves the form to retry"
+        assert dialog.result is None
+    finally:
+        if dialog.winfo_exists():
+            dialog.destroy()
+
+
+def test_gchm26a_an_ordinary_calendar_failure_keeps_its_prefix(
+    root, db, connected
+):
+    """GCH-M2.6 — a plain ``RuntimeError`` is still reported as before.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    The paired test: the un-prefixed branch above would also pass if the prefix
+    had been dropped for everything, which would reword every other calendar
+    failure the dialog reports.
+    """
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient(
+        raises=RuntimeError("Failed to create event: 503")
+    )
+    try:
+        dialog.create_event()
+        _settle(dialog)
+
+        assert dialog.error_label.cget("text") == (
+            "Calendar error: Failed to create event: 503"
+        )
+        assert dialog.btn_create.cget("state") == "normal"
+    finally:
+        dialog.destroy()
+
+
+# --- GCH-M3.5 — closing early does not lose the event -----------------------
+
+
+def test_gchm35_an_early_close_does_not_lose_the_link(
+    root, db, connected, no_browser, tmp_path
+):
+    """GCH-M3.5 — a dialog closed mid-create still records the event.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    Cancel stays enabled during a create (D4), which is only safe because the
+    worker writes through its own connection. The link has to be in the
+    database afterwards even though no widget survived to report it — an event
+    on the user's calendar that this app has no record of is the outcome worth
+    preventing.
+    """
+    gate = threading.Event()
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient(gate=gate)
+    dialog.create_event()
+    worker = dialog._create_thread
+
+    dialog.destroy()
+    assert not dialog.winfo_exists()
+
+    gate.set()
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+
+    fresh = DatabaseManager(db_path=db.db.db_path)
+    try:
+        links = fresh.get_item_links(db.item_id)
+        item = fresh.get_action_item(db.item_id)
+    finally:
+        fresh.close()
+
+    assert [link.url for link in links] == [
+        "https://calendar.google.com/event?eid=evt-1"
+    ]
+    assert item.is_meeting is True
+
+
+def test_gchm35a_the_poll_of_a_closed_dialog_writes_to_nothing(
+    root, db, connected, no_browser
+):
+    """GCH-M3.5 — the scheduled poll survives its dialog being destroyed.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    ``destroy`` cancels the pending callback, but a poll already in flight has
+    to be harmless too: configuring a destroyed widget raises inside a Tk
+    callback, where this app has nowhere to show it.
+    """
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+    dialog.create_event()
+    dialog._create_thread.join(timeout=5)
+    dialog.destroy()
+
+    dialog._poll_create()  # must not raise
+
+    assert dialog.result is None, "nothing was reported to a dialog that is gone"
+
+
+def test_gchm35b_destroy_cancels_a_pending_poll(root, db, connected):
+    """GCH-M3.5 — closing clears the scheduled callback.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+    """
+    gate = threading.Event()
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient(gate=gate)
+    dialog.create_event()
+    assert dialog._create_poll_id is not None
+
+    dialog.destroy()
+    assert dialog._create_poll_id is None
+
+    gate.set()
+    dialog._create_thread.join(timeout=5)
+
+
+# --- GCH-M4 — who may open a browser ---------------------------------------
+
+
+def test_gchm41_the_dialog_may_still_sign_in(root, db, monkeypatch):
+    """GCH-M4.1 — the dialog's own client is the interactive one.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m4
+    Tests: this test
+
+    The paired positive for the background paths below. This dialog is where
+    ``not_connected_message`` sends people to connect, so a batch that made
+    every client non-interactive would leave the app with no way to sign in at
+    all — and the sign-in is safe here now only because it happens on a worker
+    with a bounded wait.
+    """
+    built = []
+
+    class Recorder:
+        def __init__(self, *args, **kwargs):
+            built.append(kwargs)
+
+    monkeypatch.setattr(gc, "GoogleCalendarManager", Recorder)
+    dialog = _open(root, db)
+    try:
+        client = dialog.calendar_client()
+
+        assert isinstance(client, Recorder)
+        assert built == [{}], "no allow_interactive=False on the one gesture"
+    finally:
+        dialog.destroy()
+
+
+def test_gchm42_background_paths_still_refuse_to_sign_in(monkeypatch):
+    """GCH-M4.2 — the export's client stays non-interactive.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m4
+    Tests: this test
+
+    Re-asserted here rather than trusted: the Plan export and the commitments
+    refresh build their client on worker threads that may also run
+    automatically, with no dialog to host a consent. A browser opened there
+    waits on nobody.
+    """
+    from types import SimpleNamespace
+
+    from src.getmoredone.screens.plan import PlanScreen
+
+    built = []
+
+    class Recorder:
+        def __init__(self, *args, **kwargs):
+            built.append(kwargs)
+
+    monkeypatch.setattr(gc, "GoogleCalendarManager", Recorder)
+
+    PlanScreen.calendar_client(SimpleNamespace())
+
+    assert built == [{"allow_interactive": False}]
