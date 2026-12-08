@@ -17,11 +17,19 @@ from datetime import datetime
 
 import pytest
 
+from src.getmoredone import calendar_item_events as cie
 from src.getmoredone.calendar_item_events import (
+    CreateAlreadyRunning,
     EventLinkMissing,
+    EventRecordFailed,
     ItemEventRequest,
     ItemMissing,
+    already_running_message,
+    claim_item_event,
+    claimed_item_event,
     create_event_for_item,
+    item_event_in_flight,
+    release_item_event,
 )
 from src.getmoredone.db_manager import DatabaseManager
 from src.getmoredone.models import ActionItem
@@ -264,3 +272,152 @@ def test_gchm34_the_worker_owns_its_connection(db_path, monkeypatch):
         )
     assert opened == [path, path]
     assert len(closed) == 2, "closed even when the create raised"
+
+
+# --- GCH-M3.6 — one create per item at a time -------------------------------
+
+
+@pytest.fixture(autouse=True)
+def no_stale_claims():
+    """The in-flight registry is module state; no test may inherit it."""
+    cie._CREATES_IN_FLIGHT.clear()
+    yield
+    cie._CREATES_IN_FLIGHT.clear()
+
+
+def test_gchm36_a_second_claim_on_the_same_item_is_refused(db_path):
+    """GCH-M3.6 — the slot is taken once.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+    """
+    path, item_id = db_path
+
+    assert claim_item_event(path, item_id) is True
+    assert claim_item_event(path, item_id) is False
+    assert item_event_in_flight(path, item_id) is True
+
+    release_item_event(path, item_id)
+    assert item_event_in_flight(path, item_id) is False
+    assert claim_item_event(path, item_id) is True
+
+
+def test_gchm36a_the_slot_is_per_item_and_per_database(db_path, tmp_path):
+    """GCH-M3.6 — a claim on one item does not block another.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    Keyed by path as well as id because a fixture, or a second window, may be
+    on another database entirely, where the same id is a different row.
+    """
+    path, item_id = db_path
+
+    assert claim_item_event(path, item_id) is True
+    assert claim_item_event(path, "another-item") is True
+    assert claim_item_event(str(tmp_path / "other.db"), item_id) is True
+
+
+def test_gchm36b_the_context_manager_gives_the_slot_back_on_a_failure(db_path):
+    """GCH-M3.6 — however the block ends, the item is schedulable again.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+    """
+    path, item_id = db_path
+
+    with pytest.raises(ValueError):
+        with claimed_item_event(path, item_id):
+            raise ValueError("the create blew up")
+
+    assert item_event_in_flight(path, item_id) is False
+
+    with claimed_item_event(path, item_id):
+        with pytest.raises(CreateAlreadyRunning) as taken:
+            with claimed_item_event(path, item_id):
+                pass
+    assert str(taken.value) == already_running_message()
+
+
+# --- GCH-M3.7 — Google has the event and this database does not -------------
+
+
+class _FailingLinkDb:
+    """A manager whose link write fails, wrapping a real one."""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def add_item_link(self, link):
+        raise RuntimeError("disk I/O error")
+
+
+def test_gchm37_a_write_that_fails_after_the_event_says_do_not_retry(
+    db_path, monkeypatch
+):
+    """GCH-M3.7 — the event exists; the message must say so.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    The remote insert is committed and cannot be taken back. Reported as a
+    flat failure, the user retried and booked the meeting twice — so this
+    failure carries the link and tells them not to.
+    """
+    path, item_id = db_path
+    real = DatabaseManager
+
+    def failing(db_path=None):
+        return _FailingLinkDb(real(db_path=db_path))
+
+    monkeypatch.setattr(
+        "src.getmoredone.calendar_item_events.DatabaseManager", failing
+    )
+    client = _FakeClient()
+
+    with pytest.raises(EventRecordFailed) as failure:
+        create_event_for_item(_request(item_id), client=client, db_path=path)
+
+    assert failure.value.url == "https://calendar.google.com/event?eid=evt-1"
+    assert "already on your calendar" in str(failure.value)
+    assert "Do not create it again" in str(failure.value)
+    assert len(client.calls) == 1, "the event was created once"
+
+
+def test_gchm37a_a_half_written_record_is_rolled_back(db_path, monkeypatch):
+    """GCH-M3.7 — the link without the flags is not left behind.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    Two writes, so the transaction matters as much as the message: a row with
+    a calendar link and ``is_meeting`` false reads as half-scheduled, and
+    nothing downstream can tell it from a user who unticked the box.
+    """
+    path, item_id = db_path
+    real = DatabaseManager
+
+    class _FailingUpdateDb:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def update_action_item(self, item):
+            raise RuntimeError("disk I/O error")
+
+    monkeypatch.setattr(
+        "src.getmoredone.calendar_item_events.DatabaseManager",
+        lambda db_path=None: _FailingUpdateDb(real(db_path=db_path)),
+    )
+
+    with pytest.raises(EventRecordFailed):
+        create_event_for_item(_request(item_id), client=_FakeClient(), db_path=path)
+
+    item, links = _read(path, item_id)
+    assert links == [], "the link survived a rolled-back record"
+    assert item.is_meeting is not True

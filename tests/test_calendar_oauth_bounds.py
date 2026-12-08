@@ -331,3 +331,117 @@ def test_gchm51_the_timeout_message_says_what_to_do():
     assert str(gc.OAUTH_CONSENT_TIMEOUT_SECONDS // 60) in message, (
         "the wait the user actually got, from the constant"
     )
+
+
+# --- GCH-M1.6 — the arm that runs on an older library -----------------------
+
+
+class _PlainAttributeErrorFlow(_RecordingFlow):
+    """A library old enough to have no ``WSGITimeoutError``.
+
+    Before that class existed, ``run_local_server``'s timeout surfaced as the
+    plain ``AttributeError`` raised by reading ``last_request_uri`` off a
+    request that never arrived. ``timeout_seconds`` is older than the class,
+    so the ceiling itself still applies on those releases.
+    """
+
+    def run_local_server(self, **kwargs):
+        type(self).calls.append(kwargs)
+        raise AttributeError("'_RedirectWSGIApp' object has no attribute "
+                             "'last_request_uri'")
+
+
+def test_gchm16_the_import_fallback_still_reports_a_timeout(
+    auth_paths, no_token_saving, monkeypatch
+):
+    """GCH-M1.6 — the ``except ImportError`` arm is not unproven code.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m1
+    Tests: this test
+
+    ``requirements.txt`` pins ``google-auth-oauthlib>=1.2.0``, and the name
+    ``WSGITimeoutError`` is newer than that floor, so on a permitted install
+    the module falls back to ``AttributeError``. Nothing exercised that arm:
+    this does, by standing the alias where the fallback puts it and raising
+    what such a library raises.
+    """
+    credentials, token = auth_paths
+    _PlainAttributeErrorFlow.calls = []
+    monkeypatch.setattr(gc, "InstalledAppFlow", _PlainAttributeErrorFlow)
+    monkeypatch.setattr(gc, "WSGITimeoutError", AttributeError)
+
+    with pytest.raises(gc.ConsentNotCompleted) as raised:
+        GoogleCalendarManager(credentials_file=credentials, token_file=token)
+
+    assert str(raised.value) == gc.consent_timed_out_message()
+    assert _PlainAttributeErrorFlow.calls == [
+        {
+            "port": 0,
+            "open_browser": True,
+            "success_message": "Authentication successful! You can close this window.",
+            "prompt": "consent",
+            "timeout_seconds": gc.OAUTH_CONSENT_TIMEOUT_SECONDS,
+        }
+    ], "the ceiling is not passed on a library without the error class"
+
+
+def test_gchm16a_the_fallback_is_the_base_class_the_library_derives_from(
+    monkeypatch
+):
+    """GCH-M1.6 — the alias is not an arbitrary choice.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m1
+    Tests: this test
+
+    The real class derives from ``AttributeError``, which is what makes the
+    fallback catch the same failures on an older release. If upstream ever
+    rebases it, the fallback is wrong and this says so.
+    """
+    from google_auth_oauthlib.flow import WSGITimeoutError as real
+
+    assert issubclass(real, AttributeError)
+
+
+def test_gchm16b_the_fallback_assigns_the_librarys_own_base_class(
+):
+    """GCH-M1.6 — the fallback is ``AttributeError``, and only that.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m1
+    Tests: this test
+
+    A source guard, because the behavioural half cannot reach it: re-importing
+    the module with the real name hidden means faking the whole Google import
+    graph, and the name is bound once at import time. So this parses the file
+    and asserts on the one assignment in the ``except ImportError`` arm --
+    exactly one, and its value exactly ``AttributeError``. Any other base and
+    the arm stops catching what an older ``run_local_server`` raises, which is
+    what ``test_gchm16`` relies on.
+    """
+    tree = ast.parse(
+        Path("src/getmoredone/google_calendar.py").read_text(encoding="utf-8")
+    )
+
+    assigned = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Try):
+            continue
+        for handler in node.handlers:
+            if not (
+                isinstance(handler.type, ast.Name)
+                and handler.type.id == "ImportError"
+            ):
+                continue
+            for statement in ast.walk(ast.Module(body=handler.body, type_ignores=[])):
+                if not isinstance(statement, ast.Assign):
+                    continue
+                for target in statement.targets:
+                    if isinstance(target, ast.Name) and target.id == "WSGITimeoutError":
+                        assigned.append(statement.value)
+
+    assert len(assigned) == 1, (
+        f"expected one WSGITimeoutError fallback, found {len(assigned)}"
+    )
+    value = assigned[0]
+    assert isinstance(value, ast.Name) and value.id == "AttributeError", (
+        "the fallback no longer names the class the library derives from"
+    )

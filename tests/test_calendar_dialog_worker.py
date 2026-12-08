@@ -24,10 +24,20 @@ import pytest
 from src.getmoredone import google_calendar as gc
 from src.getmoredone.db_manager import DatabaseManager
 from src.getmoredone.models import ActionItem
+from src.getmoredone import calendar_item_events as cie
+from src.getmoredone.calendar_item_events import already_running_message
 from src.getmoredone.screens.calendar_dialog import (
     CalendarEventDialog,
     missing_credentials_message,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_stale_claims():
+    """The in-flight registry is module state; no test may inherit it."""
+    cie._CREATES_IN_FLIGHT.clear()
+    yield
+    cie._CREATES_IN_FLIGHT.clear()
 
 
 @pytest.fixture
@@ -521,17 +531,17 @@ def test_gchm35_an_early_close_does_not_lose_the_link(
     assert item.is_meeting is True
 
 
-def test_gchm35a_the_poll_of_a_closed_dialog_writes_to_nothing(
+def test_gchm35a_the_poll_of_a_closed_dialog_touches_no_widget(
     root, db, connected, no_browser
 ):
-    """GCH-M3.5 — the scheduled poll survives its dialog being destroyed.
+    """GCH-M3.5 — a poll that fires after the close reports without widgets.
 
     Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
     Tests: this test
 
-    ``destroy`` cancels the pending callback, but a poll already in flight has
-    to be harmless too: configuring a destroyed widget raises inside a Tk
-    callback, where this app has nowhere to show it.
+    Configuring a destroyed widget raises inside a Tk callback, where this app
+    has nowhere to show it, and opening a browser window by itself minutes
+    after the user walked away is not reporting either.
     """
     dialog = _open(root, db)
     dialog.calendar_client_factory = lambda: _FakeClient()
@@ -541,14 +551,77 @@ def test_gchm35a_the_poll_of_a_closed_dialog_writes_to_nothing(
 
     dialog._poll_create()  # must not raise
 
-    assert dialog.result is None, "nothing was reported to a dialog that is gone"
+    assert no_browser == [], "a closed dialog opened a browser window"
 
 
-def test_gchm35b_destroy_cancels_a_pending_poll(root, db, connected):
-    """GCH-M3.5 — closing clears the scheduled callback.
+def test_gchm38_a_create_landing_after_the_close_reaches_the_opener(
+    root, db, connected, no_browser
+):
+    """GCH-M3.8 — the opener is told, because nothing else can tell it.
 
     Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
     Tests: this test
+
+    ``wait_window`` has already returned by the time this lands, so the
+    dialog's ``result`` is read and gone. Before this callback the item editor
+    went on holding a copy of the item with ``is_meeting`` false, and its next
+    Save wrote that false over the worker's write.
+    """
+    landed = []
+    dialog = _open(root, db, on_create_finished=lambda url, message: landed.append(
+        (url, message)
+    ))
+    dialog.calendar_client_factory = lambda: _FakeClient()
+    dialog.create_event()
+    dialog._create_thread.join(timeout=5)
+    dialog.destroy()
+
+    dialog._poll_create()
+
+    assert landed == [
+        ("https://calendar.google.com/event?eid=evt-1", None)
+    ], "the create that landed after the close was not reported to the opener"
+
+
+def test_gchm38a_a_failure_after_the_close_reaches_the_opener_too(
+    root, db, connected, no_browser
+):
+    """GCH-M3.8 — a failure the user must act on is not lost with the dialog.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    ``EventRecordFailed`` is the reason this path exists: an event is on the
+    user's calendar that this database has no record of, and the sentence
+    saying so has nowhere else to go.
+    """
+    landed = []
+    dialog = _open(root, db, on_create_finished=lambda url, message: landed.append(
+        (url, message)
+    ))
+    dialog.calendar_client_factory = lambda: _FakeClient(
+        raises=RuntimeError("the network went away")
+    )
+    dialog.create_event()
+    dialog._create_thread.join(timeout=5)
+    dialog.destroy()
+
+    dialog._poll_create()
+
+    assert landed == [(None, "Calendar error: the network went away")]
+
+
+def test_gchm35b_destroy_leaves_the_poll_running(root, db, connected):
+    """GCH-M3.5 / M3.8 — closing does not cancel the pending callback.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    This replaces a test that asserted the opposite. The behaviour changed
+    intentionally: cancelling the poll on ``destroy`` is what left the item
+    editor holding a stale copy of the item, because the only code that could
+    tell it the create had landed never ran. The poll is scheduled on the
+    parent so it outlives this widget.
     """
     gate = threading.Event()
     dialog = _open(root, db)
@@ -557,10 +630,24 @@ def test_gchm35b_destroy_cancels_a_pending_poll(root, db, connected):
     assert dialog._create_poll_id is not None
 
     dialog.destroy()
-    assert dialog._create_poll_id is None
+    assert dialog._create_poll_id is not None, "the poll was cancelled"
 
     gate.set()
     dialog._create_thread.join(timeout=5)
+    root.after_cancel(dialog._create_poll_id)
+
+
+def test_gchm35c_the_poll_is_scheduled_on_the_parent(root, db, connected):
+    """GCH-M3.8 — the host outlives the dialog, which is the whole point.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+    """
+    dialog = _open(root, db)
+
+    assert dialog._poll_host() is root
+
+    dialog.destroy()
 
 
 # --- GCH-M4 — who may open a browser ---------------------------------------
@@ -621,3 +708,132 @@ def test_gchm42_background_paths_still_refuse_to_sign_in(monkeypatch):
     PlanScreen.calendar_client(SimpleNamespace())
 
     assert built == [{"allow_interactive": False}]
+
+
+# --- GCH-M3.6 / M2.7 — a second create, and a poll that cannot be scheduled --
+
+
+def test_gchm36_a_second_dialog_cannot_create_the_same_event(
+    root, db, connected
+):
+    """GCH-M3.6 — one create per item, across dialogs.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    The sequence that booked two meetings: Create, cancel while the worker is
+    still in a browser consent, reopen the item, Create again. The dialog's
+    own re-entrancy flag is per instance, so it saw nothing.
+    """
+    gate = threading.Event()
+    first = _open(root, db)
+    first.calendar_client_factory = lambda: _FakeClient(gate=gate)
+    first.create_event()
+    assert first._create_thread is not None
+
+    first.destroy()  # the user cancels; the worker is still gated
+
+    second = _open(root, db)
+    second_client = _FakeClient()
+    second.calendar_client_factory = lambda: second_client
+    second.create_event()
+
+    assert getattr(second, "_create_thread", None) is None, (
+        "a second worker was started"
+    )
+    assert second.error_label.cget("text") == already_running_message()
+    assert second.btn_create.cget("state") == "normal"
+    assert second_client.threads == [], "the second dialog reached the calendar"
+
+    gate.set()
+    first._create_thread.join(timeout=5)
+    root.after_cancel(first._create_poll_id)
+    second.destroy()
+
+
+def test_gchm36a_the_slot_comes_back_when_the_create_finishes(
+    root, db, connected, no_browser
+):
+    """GCH-M3.6 — a finished create does not block the item for ever.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+    """
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+    dialog.create_event()
+    dialog._create_thread.join(timeout=5)
+
+    assert not cie.item_event_in_flight(db.db.db_path, db.item_id)
+
+    dialog._poll_create()
+
+
+def test_gchm36b_a_refused_create_does_not_consume_the_slot(
+    root, db, connected
+):
+    """GCH-M3.6 — a create that never starts takes nothing with it.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
+    Tests: this test
+
+    The claim is taken before the worker exists, so a failure between the two
+    had to give it back or the item was unschedulable for the life of the
+    process. The worker's own ``finally`` cannot cover this: there is no
+    worker, which is exactly the case.
+    """
+    import src.getmoredone.screens.calendar_dialog as cd
+
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+
+    def no_threads(*args, **kwargs):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(cd.threading, "Thread", no_threads)
+    try:
+        dialog.create_event()
+    finally:
+        monkeypatch.undo()
+
+    assert getattr(dialog, "_create_thread", None) is None, (
+        "a worker was started after all, so this is not the no-worker path"
+    )
+    assert not cie.item_event_in_flight(db.db.db_path, db.item_id), (
+        "the item is unschedulable for the life of the process"
+    )
+    assert dialog.btn_create.cget("state") == "normal"
+    assert "Could not start the calendar event" in dialog.error_label.cget("text")
+
+    dialog.destroy()
+
+
+def test_gchm27_a_poll_that_cannot_be_scheduled_gives_the_button_back(
+    root, db, connected
+):
+    """GCH-M2.7 — losing the schedule is reported, not swallowed.
+
+    Spec:  docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
+    Tests: this test
+
+    ``_poll_create`` is the only thing that re-enables the button, so a
+    schedule that silently failed left the dialog disabled with no code path
+    able to revive it.
+    """
+    class _NoAfter:
+        def after(self, *args, **kwargs):
+            raise RuntimeError("the interpreter said no")
+
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = lambda: _FakeClient()
+    dialog._poll_host = lambda: _NoAfter()
+    dialog.create_event()
+
+    assert dialog.btn_create.cget("state") == "normal"
+    assert "Could not watch for the calendar event" in dialog.error_label.cget("text")
+
+    thread = getattr(dialog, "_create_thread", None)
+    if thread is not None:
+        thread.join(timeout=5)
+    dialog.destroy()

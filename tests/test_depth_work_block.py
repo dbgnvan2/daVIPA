@@ -275,9 +275,15 @@ def test_create_calendar_event_passes_work_block_as_default_duration(tmp_path, r
         original = cd.CalendarEventDialog
 
         class FakeDialog:
-            def __init__(self, parent, db, iid, default_duration_minutes=None):
+            # ``on_create_finished`` is how a create that lands after the
+            # dialog closed reaches the editor (GCH-M3.8). Captured rather
+            # than swallowed by ``**kwargs``, so a stand-in cannot drift from
+            # the real signature without this noticing.
+            def __init__(self, parent, db, iid, default_duration_minutes=None,
+                         on_create_finished=None):
                 self.result = None
                 captured["default_duration_minutes"] = default_duration_minutes
+                captured["on_create_finished"] = on_create_finished
 
             def wait_window(self):
                 pass
@@ -289,6 +295,7 @@ def test_create_calendar_event_passes_work_block_as_default_duration(tmp_path, r
             cd.CalendarEventDialog = original
 
         assert captured.get("default_duration_minutes") == 90
+        assert captured.get("on_create_finished") == dialog.calendar_event_landed
     finally:
         vps.close()
 
@@ -308,9 +315,15 @@ def test_create_calendar_event_passes_none_without_work_block(tmp_path, root, mo
         original = cd.CalendarEventDialog
 
         class FakeDialog:
-            def __init__(self, parent, db, iid, default_duration_minutes=None):
+            # ``on_create_finished`` is how a create that lands after the
+            # dialog closed reaches the editor (GCH-M3.8). Captured rather
+            # than swallowed by ``**kwargs``, so a stand-in cannot drift from
+            # the real signature without this noticing.
+            def __init__(self, parent, db, iid, default_duration_minutes=None,
+                         on_create_finished=None):
                 self.result = None
                 captured["default_duration_minutes"] = default_duration_minutes
+                captured["on_create_finished"] = on_create_finished
 
             def wait_window(self):
                 pass
@@ -322,5 +335,6 @@ def test_create_calendar_event_passes_none_without_work_block(tmp_path, root, mo
             cd.CalendarEventDialog = original
 
         assert captured.get("default_duration_minutes") is None
+        assert captured.get("on_create_finished") == dialog.calendar_event_landed
     finally:
         vps.close()
