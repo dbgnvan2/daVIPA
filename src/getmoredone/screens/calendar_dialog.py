@@ -17,9 +17,8 @@ if TYPE_CHECKING:
     from ..db_manager import DatabaseManager
 
 
-#: How often the Tk thread looks for the worker's result (GCH-M2.4). The same
-#: hand-off the Plan export uses, at the same order of interval: short enough
-#: that a create feels immediate, long enough not to spin.
+#: How often the Tk thread looks for the worker's result (GCH-M2.4), as in the
+#: Plan export: immediate to a user, not a spin.
 CREATE_POLL_INTERVAL_MS = 150
 
 
@@ -87,12 +86,10 @@ class CalendarEventDialog(ctk.CTkToplevel):
         self.item_id = item_id
         self.item = db_manager.get_action_item(item_id)
         self.result = None  # Will store the calendar link if successful
-        # Called when a create lands *after* this dialog has been closed
-        # (GCH-M3.8). ``wait_window`` has already returned by then, so
-        # ``self.result`` is too late to tell the opener anything: without
-        # this, the item editor kept a copy of the item with ``is_meeting``
-        # still false and its next Save wrote that back over the worker's
-        # write. Signature: ``(url, message)``, exactly one of them set.
+        # Called when a create lands *after* this dialog closed (GCH-M3.8):
+        # ``wait_window`` has returned, so ``self.result`` tells the opener
+        # nothing and its stale copy overwrote the worker's write on the next
+        # Save. Signature ``(url, message)``, exactly one set.
         self.on_create_finished = on_create_finished
         # Pre-fill the event Duration from the item's Work Block when one is
         # chosen (the Priority tab's "Schedule on Calendar" path passes it);
@@ -223,10 +220,9 @@ class CalendarEventDialog(ctk.CTkToplevel):
         )
         self.btn_create.pack(side="left", padx=5)
 
-        # Cancel stays enabled while a create runs (GCH-M3.5 / D4). The worker
-        # writes through its own connection, so closing early cannot lose the
-        # link -- and a window with no way out while something slow happens is
-        # the complaint this batch exists to answer.
+        # Cancel stays enabled while a create runs (GCH-M3.5 / D4): the
+        # worker writes through its own connection, so closing early cannot
+        # lose the link.
         btn_cancel = ctk.CTkButton(btn_frame, text="Cancel", command=self.destroy, width=100)
         btn_cancel.pack(side="left", padx=5)
 
@@ -255,14 +251,12 @@ class CalendarEventDialog(ctk.CTkToplevel):
     def read_form(self):
         """The form as a request, or None with the reason on the error label.
 
-        Purpose: GCH-M2.1 -- every refusal that can be decided without touching
-                 the network is decided here, on the Tk thread, before a worker
-                 exists.
+        Purpose: GCH-M2.1 -- every refusal decidable without the network is
+                 decided here, on the Tk thread, before a worker exists. The
+                 validation, its order and its messages are what
+                 ``create_event`` carried before the thread move.
         Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
         Tests:   tests/test_calendar_dialog_worker.py::test_gchm23_each_refusal_gives_the_button_back
-
-        The validation, its order and every message are what ``create_event``
-        carried before the work moved to a worker thread.
         """
         from ..calendar_item_events import ItemEventRequest
 
@@ -325,15 +319,12 @@ class CalendarEventDialog(ctk.CTkToplevel):
         """The calendar client this dialog creates with.
 
         Purpose: GCH-M4.1 -- the seam that keeps tests off the network, and the
-                 one place in the app allowed to open a browser consent.
+                 one place allowed to open a browser consent. Interactive on
+                 purpose: ``not_connected_message`` sends people here. Called
+                 on the worker, never on Tk -- constructing the manager is
+                 what signs in, bounded by ``OAUTH_CONSENT_TIMEOUT_SECONDS``.
         Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m4
         Tests:   tests/test_calendar_dialog_worker.py::test_gchm41_the_dialog_may_still_sign_in
-
-        Interactive on purpose: this dialog is an explicit user gesture, which
-        is what ``not_connected_message`` sends people here for. It is called
-        on the worker thread, never on the Tk thread -- constructing the
-        manager is what signs in, and that wait is why this batch exists. The
-        wait itself is bounded by ``OAUTH_CONSENT_TIMEOUT_SECONDS``.
         """
         factory = getattr(self, "calendar_client_factory", None)
         if factory is not None:
@@ -346,19 +337,14 @@ class CalendarEventDialog(ctk.CTkToplevel):
     def create_event(self):
         """Start the create on a worker thread, and report when it lands.
 
-        Purpose: GCH-M2 -- the button's whole behaviour.
+        Purpose: GCH-M2 -- the button's whole behaviour. Everything slow is on
+                 the worker; run inline, an interrupted consent left
+                 ``run_local_server`` waiting on the Tk thread and froze every
+                 window (GCH-F1). Order as in the Plan export: the button is
+                 disabled before anything fallible runs, and every refusal
+                 gives it back.
         Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m2
         Tests:   tests/test_calendar_dialog_worker.py::test_gchm22_the_create_runs_off_the_tk_thread
-
-        Everything slow is on the worker. This body used to run the sign-in and
-        the API call inline, in a Tk callback: an interrupted browser consent
-        left ``flow.run_local_server`` waiting on the Tk thread for a redirect
-        that never came, and with it every window in the application (GCH-F1).
-        Even a healthy run blocked the interface for as long as a refresh and
-        three retries took (GCH-F2).
-
-        Order, as in the Plan export: the button is disabled before anything
-        fallible runs, and every refusal gives it back.
         """
         if getattr(self, "_create_running", False):
             return
@@ -394,19 +380,14 @@ class CalendarEventDialog(ctk.CTkToplevel):
             )
             return
 
-        # Both flags before the claim, and the claim inside the ``try``: the
-        # four statements that used to sit between them (a label write and a
-        # button write, either of which can raise ``TclError`` on a widget
-        # being torn down) were outside every handler, so a failure there held
-        # the item's slot for the life of the process and no later Create on
-        # that item could ever start.
+        # Both flags before the claim, and the claim inside the ``try``: a
+        # widget write between them can raise ``TclError``, and outside every
+        # handler that held the item's slot for the life of the process.
         started = False
         claimed = False
         try:
-            # GCH-M3.6 -- one create per item, across dialogs. The flag above
-            # is per instance, and closing this dialog mid-create is allowed,
-            # so the user can reopen the item and press Create while the first
-            # worker is still waiting on a browser consent. That booked two
+            # GCH-M3.6 -- one create per item, across dialogs: the flag above
+            # is per instance, and reopening the item mid-create booked two
             # meetings.
             if not claim_item_event(db_path, self.item_id):
                 self.error_label.configure(text=already_running_message())
@@ -418,10 +399,9 @@ class CalendarEventDialog(ctk.CTkToplevel):
             self._create_thread = None
             self.btn_create.configure(state="disabled")
 
-            # Imported here, on the Tk thread, and closed over: a worker that
-            # had to import while handling its own exception could meet an
-            # unbound name instead of reporting (the same lesson as the Plan
-            # export's worker).
+            # Imported on the Tk thread and closed over: a worker importing
+            # while handling its own exception meets an unbound name instead
+            # of reporting.
             from ..calendar_item_events import (
                 create_event_for_item, EventLinkMissing, EventRecordFailed,
                 ItemMissing,
@@ -436,11 +416,9 @@ class CalendarEventDialog(ctk.CTkToplevel):
             )
 
             def work():
-                # Nothing in here touches a widget. Tk is not thread-safe, and
-                # that includes ``after``: a worker that scheduled its own
-                # callback would be calling into the Tcl interpreter from a
-                # second thread. The worker leaves its result in an attribute
-                # and the Tk thread collects it (``_poll_create``).
+                # Nothing in here touches a widget. Tk is not thread-safe,
+                # ``after`` included, so the worker leaves its result in an
+                # attribute and the Tk thread collects it (``_poll_create``).
                 try:
                     outcome = create_event_for_item(
                         request, client=self.calendar_client(), db_path=db_path
@@ -448,11 +426,9 @@ class CalendarEventDialog(ctk.CTkToplevel):
                     # Inside the try: the result is recorded before anything
                     # else can fail.
                     self._create_result = ("outcome", outcome)
-                    # Logged here, on the worker, before the result enters the
-                    # Tk hand-off: everything downstream of this line is a
-                    # chain of widgets, every one of which can be torn down
-                    # before the sentence is read. The log is the only record
-                    # of the event that survives that (P2).
+                    # Logged on the worker, before the Tk hand-off: every
+                    # widget downstream can be torn down first, and the log is
+                    # the only record that survives that (P2).
                     get_calendar_event_logger().info(
                         "calendar event created for item=%s: %s",
                         self.item_id, outcome.url,
@@ -482,18 +458,14 @@ class CalendarEventDialog(ctk.CTkToplevel):
                     )
                     self._create_result = ("error", f"Unexpected error: {error}")
                 finally:
-                    # However this ended, the item is free for another create.
-                    # In the ``finally`` and not after the handlers, so an
-                    # exception the handlers themselves raised still gives the
-                    # slot back -- otherwise the item could never be scheduled
-                    # again for the life of the process.
+                    # In the ``finally``, so an exception raised by a handler
+                    # still gives the slot back -- otherwise the item could
+                    # never be scheduled again.
                     release_item_event(db_path, self.item_id)
 
-            # Drain pending finalizers on the thread that owns Tk, before the
-            # worker exists -- see the same call in the Plan export: a
-            # CustomTkinter font's ``__del__`` calls into Tcl from whichever
-            # thread next allocates, and that blocking the worker means the
-            # create never reports.
+            # Drain finalizers on the thread that owns Tk, as the Plan export
+            # does: a CustomTkinter font's ``__del__`` calls into Tcl from
+            # whichever thread next allocates, and blocks the worker.
             gc.collect()
 
             self.error_label.configure(text="Creating calendar event...")
@@ -503,31 +475,26 @@ class CalendarEventDialog(ctk.CTkToplevel):
             self._schedule_create_poll()
         except Exception as error:  # noqa: BLE001 - a refusal, not a crash
             # The whole block, not just the thread start: the button is already
-            # disabled and ``_create_running`` already True, so anything raised
-            # before the poll is scheduled would leave the dialog dead with no
-            # code path to revive it.
+            # disabled, so anything raised before the poll is scheduled left
+            # the dialog dead with no path back.
             self._finish_create_refusal(
                 f"Could not start the calendar event: {error}"
             )
         finally:
-            # The worker's ``finally`` gives the slot back on every path it
-            # reaches. If no worker was ever started, nothing else will -- and
-            # a create refused for want of the slot never held it.
+            # The worker's ``finally`` covers every path it reaches; if no
+            # worker started, nothing else will.
             if claimed and not started:
                 release_item_event(db_path, self.item_id)
 
     def _poll_host(self):
         """The widget the poll is scheduled on.
 
-        Purpose: GCH-M3.8 -- the poll has to outlive this dialog.
+        Purpose: GCH-M3.8 -- the poll has to outlive this dialog, so it is
+                 scheduled on the parent: closing mid-create is allowed (D4),
+                 and a callback on a destroyed widget never fires, leaving the
+                 opener to write its stale copy back.
         Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m3
         Tests:   tests/test_calendar_dialog_worker.py::test_gchm38_a_create_landing_after_the_close_reaches_the_opener
-
-        Scheduled on the parent, because closing the dialog mid-create is
-        allowed (D4) and a callback scheduled on a destroyed widget never
-        fires. The result then had nobody to collect it, and the opener went
-        on holding an item whose ``is_meeting`` was false while the worker
-        wrote it true -- its next Save put the false back.
         """
         parent = getattr(self, "master", None)
         try:
@@ -544,10 +511,8 @@ class CalendarEventDialog(ctk.CTkToplevel):
                 CREATE_POLL_INTERVAL_MS, self._poll_create
             )
         except Exception as error:  # noqa: BLE001 - reported, not assumed
-            # Not swallowed. ``_poll_create`` is the only thing that gives the
-            # button back, so losing the schedule with the dialog still open
-            # left it disabled with no code path to revive it. The old comment
-            # here asserted the dialog was gone without checking.
+            # Not swallowed: ``_poll_create`` is the only thing that gives the
+            # button back, so a lost schedule left it disabled for good.
             self._create_poll_id = None
             self._finish_create_refusal(
                 f"Could not watch for the calendar event: {error}"
@@ -563,20 +528,18 @@ class CalendarEventDialog(ctk.CTkToplevel):
         """
         self._create_poll_id = None
 
-        # The dialog may have been closed while the worker ran (D4), and this
-        # poll runs anyway: it is scheduled on the parent. Everything below
-        # guards on ``_still_open`` before touching a widget of this dialog's,
-        # and reports to the opener instead when there is none.
+        # This runs even if the dialog closed mid-create (D4), so everything
+        # below guards on ``_still_open`` before touching a widget and reports
+        # to the opener when there is none.
         result = self._create_result
         if result is None:
             thread = getattr(self, "_create_thread", None)
             if thread is not None and thread.is_alive():
                 self._schedule_create_poll()
                 return
-            # Read again, and only then give up: the worker records its result
-            # and *then* exits, so a result landing between the read above and
-            # the liveness check would otherwise be reported as a failure over
-            # a create that had just succeeded (P1).
+            # Read again, and only then give up: the worker records its
+            # result and *then* exits, so one landing between the read and the
+            # liveness check would be reported as a failed create (P1).
             result = self._create_result
             if result is None:
                 self._finish_create_refusal(
@@ -594,25 +557,21 @@ class CalendarEventDialog(ctk.CTkToplevel):
     def _report_created(self, outcome):
         """A created event: open it, hand the link back, close.
 
-        The browser tab and ``self.result`` are what the opener reads
-        (``item_editor.create_calendar_event``), so they stay on the Tk side
-        with the rest of the reporting.
+        The browser tab and ``self.result`` are what the opener reads, so they
+        stay on the Tk side with the rest of the reporting.
         """
         self._create_running = False
         self.result = outcome.url
 
         if not self._still_open():
-            # Closed before the create landed. ``wait_window`` has already
-            # returned, so ``self.result`` tells the opener nothing -- the
-            # callback is the only way its copy of the item gets refreshed
-            # (GCH-M3.8). No browser tab: the user has moved on, and a window
-            # opening by itself minutes later is not reporting.
+            # Closed before the create landed, so ``self.result`` is too late
+            # and the callback is the only way the opener's copy is refreshed
+            # (GCH-M3.8). No browser tab: the user has moved on.
             self._tell_opener(url=outcome.url)
             return
 
-        # Before the destroy, and guarded: the event, its link and the item's
-        # meeting flags are already written by the time this runs, so a failure
-        # to open a browser must not be painted as a failed create (P6).
+        # Guarded: everything is already written, so a browser that will not
+        # open must not be painted as a failed create (P6).
         try:
             import webbrowser
 
@@ -626,10 +585,9 @@ class CalendarEventDialog(ctk.CTkToplevel):
         """Say what went wrong and give the button back."""
         self._create_running = False
         if not self._still_open():
-            # Nowhere here to put it. ``EventRecordFailed`` is the reason this
-            # is forwarded rather than dropped: an event exists on the user's
-            # calendar that this database has no record of, and the sentence
-            # saying so must not be lost with the dialog (P6/P2).
+            # Forwarded rather than dropped because of ``EventRecordFailed``:
+            # an event exists that this database has no record of, and that
+            # sentence must not die with the dialog (P6/P2).
             self._tell_opener(message=message)
             return
         self.btn_create.configure(state="normal")
@@ -640,7 +598,7 @@ class CalendarEventDialog(ctk.CTkToplevel):
         """Hand a result to whoever opened this dialog, if it is still there.
 
         Purpose: GCH-M3.8 -- the only reporting channel left once the dialog
-                 has been destroyed.
+                 is destroyed.
         Tests:   tests/test_calendar_dialog_worker.py::test_gchm38_a_create_landing_after_the_close_reaches_the_opener
         """
         callback = getattr(self, "on_create_finished", None)
@@ -649,9 +607,8 @@ class CalendarEventDialog(ctk.CTkToplevel):
         try:
             callback(url, message)
         except Exception:  # noqa: BLE001 - the opener may be half torn down
-            # Swallowed, because a create that has already happened must not
-            # be reported as a failure by a reporting bug -- but logged, so a
-            # real defect in the opener is not invisible (P2).
+            # Swallowed, so a reporting bug cannot fail a create that already
+            # happened -- but logged, so the defect is not invisible (P2).
             get_calendar_event_logger().exception(
                 "the calendar create result could not be handed to the opener"
             )
@@ -666,12 +623,9 @@ class CalendarEventDialog(ctk.CTkToplevel):
     def destroy(self):
         """Close. A create in flight is neither stopped nor abandoned.
 
-        A create in flight is deliberately not stopped (D4): it owns its own
-        database connection, so the event and its link still land. The poll is
-        deliberately *not* cancelled either, which is a change of behaviour
-        from this batch's first version: it is scheduled on the parent, it
-        survives this widget, and it is what tells the opener that the item
-        has changed (GCH-M3.8). Cancelling it was how the item editor came to
-        keep a stale copy and write it back.
+        Not stopped (D4): the worker owns its connection, so the event and its
+        link still land. The poll is not cancelled either -- it is scheduled
+        on the parent, outlives this widget, and is what tells the opener the
+        item changed (GCH-M3.8).
         """
         super().destroy()
