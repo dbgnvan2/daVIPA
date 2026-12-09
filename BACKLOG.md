@@ -103,9 +103,9 @@ to report and forget.
 
 ### GCH-A8 — a token refresh is bounded only by a library default (low)
 
-`google_calendar.py:424` and `gmail_importer.py:90` call
-`creds.refresh(Request())`, which gets `google.auth`'s 120-second per-call
-default. Bounded, so not the hang — but 120 seconds is long enough to look like
+`GoogleCalendarManager._authenticate` and `gmail_importer._load_creds` both
+call `creds.refresh(Request())`, which gets `google.auth`'s 120-second
+per-call default. Bounded, so not the hang — but 120 seconds is long enough to look like
 one, and it is the only Google wait in the app whose ceiling is not this repo's
 own.
 
@@ -119,8 +119,9 @@ calendar's `allow_interactive=False`. `tools/import_gmd_from_gmail.py` →
 `import_labeled_emails` → `_load_creds` → `_consent`, so a scheduled run with
 an expired, unrefreshable token opens a browser nobody is watching and burns
 180 seconds per invocation before raising. The calendar refuses before the
-client is built (`google_calendar.py:513`, `plan.py:1902`); the importer
-should too. Found by the pre-push sweep, 2026-12-08. Bounded is better than
+client is built -- `_authenticate`'s `allow_interactive` guard, reached from
+`screens/plan.py`'s `GoogleCalendarManager(allow_interactive=False)`; the
+importer should too. Found by the pre-push sweep, 2026-12-08. Bounded is better than
 the unbounded wait it replaced, so this is work that stopped at the edge of
 the approved scope, not a regression.
 
@@ -146,7 +147,8 @@ migrations on a database the running app has already migrated.
 ### GCH-A11 — the `google-auth-oauthlib` floor predates `WSGITimeoutError` (low)
 
 `requirements.txt` pins `>=1.2.0`; the class the timeout handler names is
-newer, which is why `google_calendar.py:28-37` aliases it to `AttributeError`.
+newer, which is why `google_calendar.py`'s `WSGITimeoutError` import falls
+back to aliasing it to `AttributeError`.
 On such a release a genuine `AttributeError` from inside the flow is reported
 as a timed-out consent. It fails closed — no token, no service — so it is a
 wrong sentence, not a wrong state, and GCH-M1.6 now proves the arm behaves.
