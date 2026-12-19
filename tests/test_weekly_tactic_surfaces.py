@@ -380,7 +380,9 @@ def test_wt_m6b3_the_importer_actually_passes_refile_false(tmp_path):
 
     source = (Path(__file__).resolve().parents[1] / "src" / "getmoredone"
               / "calendar_importer.py").read_text(encoding="utf-8")
-    assert "update_action_item(existing_item, refile=False)" in source, (
+    # POC-M2.9 added count_put_off=False to the same call, which wraps it
+    # onto two lines; the keyword is what WT-D12 needs, not the layout.
+    assert "existing_item, refile=False, count_put_off=False)" in source, (
         "calendar_importer must opt out of the cascade explicitly (WT-D12)"
     )
 
