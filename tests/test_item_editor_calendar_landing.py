@@ -107,7 +107,7 @@ def test_gchm38a_a_landed_create_refreshes_the_editor(scheduled):
     )
 
     assert stub.is_meeting_var.get() is True, (
-        "the checkbox a later Save reads was left stale"
+        "the flag a later Save reads was left stale"
     )
     assert stub.meeting_time_label.cget("text") == "2026-12-09 09:30"
     assert stub.notes_loaded == [True], "the new link was not shown"

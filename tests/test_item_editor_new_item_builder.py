@@ -226,6 +226,26 @@ def test_rp41_a_blank_deliverable_is_stored_as_null_not_empty_string(tmp_path, r
         vps.db_manager.close()
 
 
+
+def test_a_save_keeps_the_meeting_flag(tmp_path, root):
+    """The Scheduled Meeting checkbox is gone; a flag the calendar set must
+    survive an editor Save."""
+    from src.getmoredone.models import ActionItem
+
+    vps = make_vps(tmp_path)
+    try:
+        manager = vps.db_manager
+        item = ActionItem(who="Self", title="Team sync", is_meeting=True)
+        manager.create_action_item(item, apply_defaults=False)
+
+        dialog = ItemEditorDialog(root, manager, item_id=item.id, vps_manager=vps)
+        assert dialog.save_item() is True, dialog.error_label.cget("text")
+
+        assert manager.get_action_item(item.id).is_meeting is True
+    finally:
+        vps.db_manager.close()
+
+
 # --- Planned Minutes: no box in the editor since 2026-12-19 -----------------
 
 

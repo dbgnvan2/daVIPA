@@ -105,6 +105,26 @@ def test_deliverable_sits_just_above_next_action(root, mock_db):
     assert next_action - deliverable == 2  # only the Next Action heading between
 
 
+def test_dates_tab_info_lines_have_captions(root, mock_db):
+    """Each read-only line on the Dates tab keeps its caption after load,
+    and the Scheduled Meeting checkbox is gone (2026-12-19)."""
+    dialog = ItemEditorDialog(root, mock_db, item_id="test-item")
+    captions = {
+        _cell(child): child.cget("text")
+        for child in dialog.tab_dates.winfo_children()
+        if isinstance(child, ctk.CTkLabel) and child.grid_info()
+    }
+    for caption, value in (("Meeting:", dialog.meeting_time_label),
+                           ("Orig Due:", dialog.original_due_date_label),
+                           ("Done:", dialog.completed_at_label)):
+        row, column = _cell(value)
+        assert column == 1
+        assert captions[(row, 0)] == caption
+
+    assert not [child for child in dialog.tab_dates.winfo_children()
+                if isinstance(child, ctk.CTkCheckBox)]
+
+
 def test_pl9_1_unlinked_item_shows_no_project(root, mock_db):
     dialog = ItemEditorDialog(root, mock_db, item_id="test-item")
     assert dialog.project_label.cget("text") == ItemEditorDialog.NO_PROJECT_TEXT
