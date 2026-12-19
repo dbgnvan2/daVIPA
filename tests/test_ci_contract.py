@@ -340,6 +340,46 @@ def test_not_meta_is_actually_faster_by_deselecting_them():
 
 
 # --------------------------------------------------------------------------
+# GC-T3 — the worker-thread tests run in a second process in CI
+# --------------------------------------------------------------------------
+
+# With these in the main process, a later Tk test crashed natively in 5 of 57
+# CI jobs; in a process of their own, 0 of 72 (2026-12-19).
+WORKER_THREAD_TEST_FILES = {
+    "tests/test_calendar_dialog_worker.py",
+    "tests/test_plan_screen_calendar_export.py",
+    "tests/test_plan_screen_commitment_edits.py",
+    "tests/test_plan_screen_commitments.py",
+    "tests/test_plan_screen_week.py",
+}
+
+
+def test_gct3_worker_threads_marker_covers_exactly_the_worker_files():
+    marked = _collected_files("worker_threads")
+    assert marked == WORKER_THREAD_TEST_FILES, (
+        f"files carrying the `worker_threads` marker: {sorted(marked)}\n"
+        f"expected: {sorted(WORKER_THREAD_TEST_FILES)}"
+    )
+
+
+def test_gct3_ci_runs_both_halves_of_the_split():
+    """Every test runs: one process selects the marker, the other its negation."""
+    import shlex
+
+    selections = []
+    for line in _run_step_lines(TESTS_WORKFLOW.read_text(encoding="utf-8")):
+        if "-m pytest" not in line:
+            continue
+        words = shlex.split(line)
+        assert words.count("-m") == 2, f"expected one -m selection: {line}"
+        selections.append(words[words.index("-m", words.index("pytest")) + 1])
+    assert sorted(selections) == ["not worker_threads", "worker_threads"], (
+        f"tests.yml runs {selections}; the two processes must be "
+        "`-m \"not worker_threads\"` and `-m worker_threads`, or tests drop out"
+    )
+
+
+# --------------------------------------------------------------------------
 # R-M3.B — GUI tests must run, not silently skip
 # --------------------------------------------------------------------------
 

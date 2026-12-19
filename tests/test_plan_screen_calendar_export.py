@@ -44,6 +44,11 @@ from src.getmoredone.screens.plan import PlanScreen
 from src.getmoredone.theme import status_text_color
 from src.getmoredone.time_block_layout import DayBounds
 
+# Run in a second pytest process in CI (.github/workflows/tests.yml): these
+# tests start worker threads, and with them in the main process the suite
+# crashed natively in later tests (GC-T3, tests/test_ci_contract.py).
+pytestmark = pytest.mark.worker_threads
+
 THURSDAY = "2026-11-05"
 FRIDAY = "2026-11-06"
 BOUNDS = DayBounds()

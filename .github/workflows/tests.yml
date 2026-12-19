@@ -74,7 +74,13 @@ jobs:
       - name: Run test suite
         # xvfb-run provides the display, so the Tk tests execute instead of
         # skipping. The step's success is pytest's exit code, nothing else.
+        # Two processes, which together run every test (GC-T3): the tests that
+        # start worker threads go second, in a process of their own. With them
+        # in the main process, a later Tk test crashed natively (SIGSEGV or a
+        # Tcl_Panic abort) in 5 of 57 jobs; apart, 0 of 72. Measured 2026-12-19.
+        # The run step is bash -e, so a red first process stops the step.
         env:
           CI: 'true'
         run: |
-          xvfb-run -a python -m pytest -q
+          xvfb-run -a python -m pytest -q -m "not worker_threads"
+          xvfb-run -a python -m pytest -q -m worker_threads

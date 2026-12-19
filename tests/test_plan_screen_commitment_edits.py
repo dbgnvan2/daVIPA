@@ -36,6 +36,11 @@ from tests.test_plan_screen_commitments import (  # noqa: F401 - fixtures
     ready,
 )
 
+# Run in a second pytest process in CI (.github/workflows/tests.yml): these
+# tests start worker threads, and with them in the main process the suite
+# crashed natively in later tests (GC-T3, tests/test_ci_contract.py).
+pytestmark = pytest.mark.worker_threads
+
 ONE_PM = 10  # 13:00 is box 10 of the default 08:00 day
 
 

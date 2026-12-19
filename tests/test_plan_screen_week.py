@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from src.getmoredone.models import BlockType, TimeBlock
 from src.getmoredone.plan_week import FREE, MEETING, PLANNED, UNREAD, week_dates, week_summary
 from src.getmoredone.screens import plan_commitments as pc
@@ -35,6 +37,11 @@ from tests.test_plan_screen_commitments import (  # noqa: F401 - fixtures
     ready,
     screen,
 )
+
+# Run in a second pytest process in CI (.github/workflows/tests.yml): these
+# tests start worker threads, and with them in the main process the suite
+# crashed natively in later tests (GC-T3, tests/test_ci_contract.py).
+pytestmark = pytest.mark.worker_threads
 
 WEEK = week_dates(THURSDAY)  # Thu 5 to Wed 11 November 2026
 

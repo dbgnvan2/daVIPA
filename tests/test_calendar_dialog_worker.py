@@ -33,6 +33,11 @@ from src.getmoredone.screens.calendar_dialog import (
     missing_credentials_message,
 )
 
+# Run in a second pytest process in CI (.github/workflows/tests.yml): these
+# tests start worker threads, and with them in the main process the suite
+# crashed natively in later tests (GC-T3, tests/test_ci_contract.py).
+pytestmark = pytest.mark.worker_threads
+
 
 @pytest.fixture(autouse=True)
 def calendar_log(tmp_path, monkeypatch):
