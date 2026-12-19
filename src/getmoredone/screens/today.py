@@ -26,7 +26,8 @@ from .week_collision_notice import (
     confirm_weekly_tactic_completion,
     notify_weekly_tactic_changes,
 )
-from ..theme import apply_segment_accent, celebration_colors, semantic_colors, button_style, list_row_font
+from ..theme import (apply_segment_accent, button_style, celebration_colors, list_row_font,
+                     overlay_transparency, semantic_colors)
 from .status_notice import StatusNoticeMixin
 from .inline_editors import InlineDateDialog, InlinePriorityDialog
 from .item_lineage import lineage_for_item, LINEAGE_COL_CHARS
@@ -733,18 +734,42 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
         self._show_confetti_overlay()
 
     def _show_confetti_overlay(self):
+        """Start a confetti run over Today.
+
+        Drawn in a borderless see-through window laid over this screen, so the
+        confetti falls over the list rather than over a blank background
+        (2026-12-19). Where Tk cannot make a window see-through (Linux), it
+        falls back to a canvas inside the screen, which hides the list for the
+        run. ``_confetti_overlay`` is the window, or that canvas;
+        ``_confetti_canvas`` is what the pieces are drawn on.
+        """
         if self._confetti_overlay is not None:
             try:
                 self._confetti_overlay.destroy()
             except Exception:
                 pass
         self.update_idletasks()
-        overlay = tk.Canvas(self, highlightthickness=0, bg=self.winfo_toplevel().cget("bg"), bd=0)
-        overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
-        # Not ``overlay.lift()``: on a Canvas that name is ``tag_raise``, which
-        # needs an item and raised TclError here, so the confetti never showed.
-        tk.Misc.lift(overlay)
+        clear = overlay_transparency()
+        if clear is not None:
+            overlay = tk.Toplevel(self)
+            overlay.overrideredirect(True)
+            overlay.geometry(
+                f"{max(1, self.winfo_width())}x{max(1, self.winfo_height())}"
+                f"+{self.winfo_rootx()}+{self.winfo_rooty()}")
+            overlay.attributes(clear.attribute, clear.value)
+            overlay.attributes("-topmost", True)
+            overlay.configure(bg=clear.background)
+            canvas = tk.Canvas(overlay, highlightthickness=0, bd=0, bg=clear.background)
+            canvas.pack(fill="both", expand=True)
+        else:
+            overlay = canvas = tk.Canvas(
+                self, highlightthickness=0, bg=self.winfo_toplevel().cget("bg"), bd=0)
+            canvas.place(relx=0, rely=0, relwidth=1, relheight=1)
+            # Not ``canvas.lift()``: on a Canvas that name is ``tag_raise``,
+            # which needs an item and raised TclError, so no confetti showed.
+            tk.Misc.lift(canvas)
         self._confetti_overlay = overlay
+        self._confetti_canvas = canvas
 
         width = max(1, self.winfo_width())
         height = max(1, self.winfo_height())
@@ -758,7 +783,7 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
             y = random.randint(-height, 0)
             size = random.randint(6, 12)
             color = random.choice(colors)
-            shape = overlay.create_rectangle(x, y, x + size, y + size, fill=color, outline="")
+            shape = canvas.create_rectangle(x, y, x + size, y + size, fill=color, outline="")
             pieces.append({
                 "id": shape,
                 "dx": random.uniform(-2.2, 2.2),
@@ -777,7 +802,7 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
             return
 
         for piece in pieces:
-            overlay.move(piece["id"], piece["dx"], piece["dy"])
+            self._confetti_canvas.move(piece["id"], piece["dx"], piece["dy"])
         self.after(CONFETTI_FRAME_MS,
                    lambda: self._animate_confetti(overlay, pieces, step + 1, max_height))
 

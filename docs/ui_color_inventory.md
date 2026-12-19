@@ -27,7 +27,7 @@ rg --sort path --no-config -n -H -i '#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|"(darkg
 
 ## 1) Summary Counts By Type
 
-- Hex colors (match count): **1065**
+- Hex colors (match count): **1067**
 - Named colors (match count): **635**
 - Tuple colors / appearance tuples (match count): **3**
 - CustomTkinter theme API usage (`set_default_color_theme`/`set_appearance_mode`) line count: **2**
@@ -41,7 +41,7 @@ and theme_files line counts.
 | Scan | Lines |
 |---|---:|
 | `app_settings` | 41 |
-| `hex` | 163 |
+| `hex` | 164 |
 | `named` | 42 |
 | `theme_api` | 2 |
 | `theme_files` | 1292 |
@@ -104,7 +104,7 @@ src/getmoredone/app_settings.py:849:        normalized = normalize_hex_color(val
 src/getmoredone/app_settings.py:853:                "the theme's own band colour. Set it again in Settings > "
 ```
 
-Hex top values (20 of 233 distinct):
+Hex top values (20 of 234 distinct):
 
 | Color | Count |
 |---|---:|
@@ -233,19 +233,25 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:430` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
+| `src/getmoredone/theme.py:452` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
+
+### `#010203`
+
+| File:Line | Snippet |
+|---|---|
+| `src/getmoredone/theme.py:446` | `return OverlayTransparency("-transparentcolor", "#010203", "#010203")` |
 
 ### `#0284c7`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:424` | `"Week": "#0284C7",` |
+| `src/getmoredone/theme.py:425` | `"Week": "#0284C7",` |
 
 ### `#059669`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:423` | `"Month": "#059669",` |
+| `src/getmoredone/theme.py:424` | `"Month": "#059669",` |
 
 ### `#0b368d`
 
@@ -257,7 +263,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:420` | `"Annual Plan": "#0D9488",` |
+| `src/getmoredone/theme.py:421` | `"Annual Plan": "#0D9488",` |
 
 ### `#0ea5e9`
 
@@ -308,7 +314,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:95` | `primary_hover = _theme_value("CTkButton", "hover_color", "#14375e")` |
+| `src/getmoredone/theme.py:96` | `primary_hover = _theme_value("CTkButton", "hover_color", "#14375e")` |
 | `themes/base_dark_blue.json:19` | `"hover_color": ["#325882", "#14375e"],` |
 | `themes/base_dark_blue.json:42` | `"hover_color": ["#325882", "#14375e"],` |
 | `themes/base_dark_blue.json:64` | `"hover_color": ["#325882", "#14375e"],` |
@@ -320,7 +326,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:139` | `"success_strong": "#166534" if mode == "light" else "#14532D",` |
+| `src/getmoredone/theme.py:140` | `"success_strong": "#166534" if mode == "light" else "#14532D",` |
 
 ### `#14b8a6`
 
@@ -343,8 +349,8 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:139` | `"success_strong": "#166534" if mode == "light" else "#14532D",` |
-| `src/getmoredone/theme.py:152` | `"scheduled_mark": "#166534" if mode == "light" else "#4ADE80",` |
+| `src/getmoredone/theme.py:140` | `"success_strong": "#166534" if mode == "light" else "#14532D",` |
+| `src/getmoredone/theme.py:153` | `"scheduled_mark": "#166534" if mode == "light" else "#4ADE80",` |
 
 ### `#171447`
 
@@ -419,13 +425,13 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:132` | `"success_tint": "#E8F5EE" if mode == "light" else "#1F2B24",` |
+| `src/getmoredone/theme.py:133` | `"success_tint": "#E8F5EE" if mode == "light" else "#1F2B24",` |
 
 ### `#1f538d`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:94` | `primary = _theme_value("CTkButton", "fg_color", "#1f538d")` |
+| `src/getmoredone/theme.py:95` | `primary = _theme_value("CTkButton", "fg_color", "#1f538d")` |
 | `themes/base_dark_blue.json:18` | `"fg_color": ["#3a7ebf", "#1f538d"],` |
 | `themes/base_dark_blue.json:40` | `"fg_color": ["#3a7ebf", "#1f538d"],` |
 | `themes/base_dark_blue.json:52` | `"progress_color": ["#3a7ebf", "#1f538d"],` |
@@ -476,7 +482,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:138` | `"selected_tint": "#E6EEF8" if mode == "light" else "#223247",` |
+| `src/getmoredone/theme.py:139` | `"selected_tint": "#E6EEF8" if mode == "light" else "#223247",` |
 
 ### `#233b53`
 
@@ -494,7 +500,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:419` | `"Annual Vision": "#2563EB",` |
+| `src/getmoredone/theme.py:420` | `"Annual Vision": "#2563EB",` |
 
 ### `#262454`
 
@@ -695,7 +701,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:133` | `"critical_tint": "#FDECEC" if mode == "light" else "#3A2328",` |
+| `src/getmoredone/theme.py:134` | `"critical_tint": "#FDECEC" if mode == "light" else "#3A2328",` |
 
 ### `#3a7ebf`
 
@@ -714,7 +720,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:430` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
+| `src/getmoredone/theme.py:452` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
 
 ### `#3b8ed0`
 
@@ -873,7 +879,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:152` | `"scheduled_mark": "#166534" if mode == "light" else "#4ADE80",` |
+| `src/getmoredone/theme.py:153` | `"scheduled_mark": "#166534" if mode == "light" else "#4ADE80",` |
 
 ### `#4b1b2b`
 
@@ -885,7 +891,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:405` | `padding = "#4B5563" if mode == "light" else "#9CA3AF"` |
+| `src/getmoredone/theme.py:406` | `padding = "#4B5563" if mode == "light" else "#9CA3AF"` |
 | `themes/black_white.json:27` | `"#4B5563"` |
 | `tools/generate_ctk_themes.py:78` | `("CTkFrame", "border_color"): ["#D1D5DB", "#4B5563"],` |
 
@@ -1090,13 +1096,13 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:288` | `"low_load": "#6BCB77",` |
+| `src/getmoredone/theme.py:289` | `"low_load": "#6BCB77",` |
 
 ### `#6d28d9`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:160` | `"commitment": "#6D28D9" if mode == "light" else "#C4B5FD",` |
+| `src/getmoredone/theme.py:161` | `"commitment": "#6D28D9" if mode == "light" else "#C4B5FD",` |
 
 ### `#6e6799`
 
@@ -1199,7 +1205,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:418` | `"TL Vision": "#7C3AED",` |
+| `src/getmoredone/theme.py:419` | `"TL Vision": "#7C3AED",` |
 | `themes/purple.json:35` | `"#7C3AED"` |
 | `themes/purple.json:87` | `"#7C3AED"` |
 | `themes/purple.json:120` | `"#7C3AED"` |
@@ -1274,7 +1280,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:282` | `"date_today": "#86EFAC",` |
+| `src/getmoredone/theme.py:283` | `"date_today": "#86EFAC",` |
 
 ### `#897cb2`
 
@@ -1452,8 +1458,8 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:135` | `"danger_hover": "#991B1B",` |
-| `src/getmoredone/theme.py:155` | `"unscheduled_mark": "#991B1B" if mode == "light" else "#FCA5A5",` |
+| `src/getmoredone/theme.py:136` | `"danger_hover": "#991B1B",` |
+| `src/getmoredone/theme.py:156` | `"unscheduled_mark": "#991B1B" if mode == "light" else "#FCA5A5",` |
 
 ### `#9a3412`
 
@@ -1485,7 +1491,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:405` | `padding = "#4B5563" if mode == "light" else "#9CA3AF"` |
+| `src/getmoredone/theme.py:406` | `padding = "#4B5563" if mode == "light" else "#9CA3AF"` |
 | `themes/black_white.json:70` | `"#9CA3AF",` |
 | `themes/black_white.json:79` | `"#9CA3AF"` |
 | `tools/generate_ctk_themes.py:81` | `("CTkEntry", "border_color"): ["#9CA3AF", "#6B7280"],` |
@@ -1528,7 +1534,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:430` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
+| `src/getmoredone/theme.py:452` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
 
 ### `#aab0b5`
 
@@ -1624,15 +1630,15 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:137` | `"warning": "#B45309" if mode == "light" else "#FBBF24",` |
+| `src/getmoredone/theme.py:138` | `"warning": "#B45309" if mode == "light" else "#FBBF24",` |
 
 ### `#b91c1c`
 
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/screens/project_boards.py:1362` | `text_color="#B91C1C",` |
-| `src/getmoredone/theme.py:134` | `"danger": "#B91C1C",` |
-| `src/getmoredone/theme.py:153` | `# #B91C1C measured 4.15:1 on that surface, under the 4.5:1 a glyph` |
+| `src/getmoredone/theme.py:135` | `"danger": "#B91C1C",` |
+| `src/getmoredone/theme.py:154` | `# #B91C1C measured 4.15:1 on that surface, under the 4.5:1 a glyph` |
 
 ### `#bcb3e3`
 
@@ -1678,7 +1684,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:160` | `"commitment": "#6D28D9" if mode == "light" else "#C4B5FD",` |
+| `src/getmoredone/theme.py:161` | `"commitment": "#6D28D9" if mode == "light" else "#C4B5FD",` |
 
 ### `#c7aaff`
 
@@ -1784,7 +1790,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:289` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
+| `src/getmoredone/theme.py:290` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
 
 ### `#dacdff`
 
@@ -1796,13 +1802,13 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:366` | `Spec:    docs/unused-docs/implementation_plan_2026-11-15_date_band_colour.md#dbc-m2` |
+| `src/getmoredone/theme.py:367` | `Spec:    docs/unused-docs/implementation_plan_2026-11-15_date_band_colour.md#dbc-m2` |
 
 ### `#dce4ee`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:113` | `"on_primary": _theme_value("CTkButton", "text_color", "#DCE4EE"),` |
+| `src/getmoredone/theme.py:114` | `"on_primary": _theme_value("CTkButton", "text_color", "#DCE4EE"),` |
 | `themes/apple_grey.json:98` | `"#DCE4EE",` |
 | `themes/apple_grey.json:217` | `"#DCE4EE",` |
 | `themes/apple_grey.json:218` | `"#DCE4EE"` |
@@ -1866,8 +1872,8 @@ Each row is from grep output and includes `file:line` and a short snippet.
 |---|---|
 | `src/getmoredone/app_settings.py:93` | `priority_level_color_any_critical: str = "#DCFCE7"` |
 | `src/getmoredone/screens/priority_cell.py:3` | ```Purpose: PCC-A3 -- a level colour is pale (Any Critical ``#DCFCE7``), and on a``` |
-| `src/getmoredone/theme.py:140` | `"on_strong": "#ECFDF5" if mode == "light" else "#DCFCE7",` |
-| `src/getmoredone/theme.py:340` | `LEVEL_ANY_CRITICAL: "#DCFCE7",` |
+| `src/getmoredone/theme.py:141` | `"on_strong": "#ECFDF5" if mode == "light" else "#DCFCE7",` |
+| `src/getmoredone/theme.py:341` | `LEVEL_ANY_CRITICAL: "#DCFCE7",` |
 
 ### `#de1b24`
 
@@ -1902,19 +1908,19 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:290` | `"load_fallback": "#DFF8D8",` |
+| `src/getmoredone/theme.py:291` | `"load_fallback": "#DFF8D8",` |
 
 ### `#e6eef8`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:138` | `"selected_tint": "#E6EEF8" if mode == "light" else "#223247",` |
+| `src/getmoredone/theme.py:139` | `"selected_tint": "#E6EEF8" if mode == "light" else "#223247",` |
 
 ### `#e8f5ee`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:132` | `"success_tint": "#E8F5EE" if mode == "light" else "#1F2B24",` |
+| `src/getmoredone/theme.py:133` | `"success_tint": "#E8F5EE" if mode == "light" else "#1F2B24",` |
 
 ### `#e91e63`
 
@@ -1932,19 +1938,19 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:285` | `"future_long_term": "#E9C6CF",` |
+| `src/getmoredone/theme.py:286` | `"future_long_term": "#E9C6CF",` |
 
 ### `#e9caa0`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:287` | `"future_next_quarter": "#E9CAA0",` |
+| `src/getmoredone/theme.py:288` | `"future_next_quarter": "#E9CAA0",` |
 
 ### `#ea580c`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:422` | `"Quarter": "#EA580C",` |
+| `src/getmoredone/theme.py:423` | `"Quarter": "#EA580C",` |
 
 ### `#ea6fda`
 
@@ -1968,7 +1974,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:140` | `"on_strong": "#ECFDF5" if mode == "light" else "#DCFCE7",` |
+| `src/getmoredone/theme.py:141` | `"on_strong": "#ECFDF5" if mode == "light" else "#DCFCE7",` |
 
 ### `#ede8ff`
 
@@ -1986,20 +1992,20 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:430` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
+| `src/getmoredone/theme.py:452` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
 | `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 
 ### `#ef7292`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:289` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
+| `src/getmoredone/theme.py:290` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
 
 ### `#efe6a7`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:286` | `"future_next_month": "#EFE6A7",` |
+| `src/getmoredone/theme.py:287` | `"future_next_month": "#EFE6A7",` |
 
 ### `#f0e7ff`
 
@@ -2042,7 +2048,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:284` | `"future_near_term": "#F4D35E",` |
+| `src/getmoredone/theme.py:285` | `"future_near_term": "#F4D35E",` |
 
 ### `#f55161`
 
@@ -2055,14 +2061,14 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:421` | `"Annual Initiative": "#F59E0B",` |
+| `src/getmoredone/theme.py:422` | `"Annual Initiative": "#F59E0B",` |
 | `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 
 ### `#f5a6be`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:289` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
+| `src/getmoredone/theme.py:290` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
 
 ### `#f5f5f7`
 
@@ -2095,7 +2101,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:430` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
+| `src/getmoredone/theme.py:452` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
 | `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 
 ### `#f9f5ff`
@@ -2137,14 +2143,14 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:137` | `"warning": "#B45309" if mode == "light" else "#FBBF24",` |
+| `src/getmoredone/theme.py:138` | `"warning": "#B45309" if mode == "light" else "#FBBF24",` |
 
 ### `#fca5a5`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:155` | `"unscheduled_mark": "#991B1B" if mode == "light" else "#FCA5A5",` |
-| `src/getmoredone/theme.py:281` | `"date_overdue": "#FCA5A5",` |
+| `src/getmoredone/theme.py:156` | `"unscheduled_mark": "#991B1B" if mode == "light" else "#FCA5A5",` |
+| `src/getmoredone/theme.py:282` | `"date_overdue": "#FCA5A5",` |
 
 ### `#fcc1ff`
 
@@ -2171,32 +2177,32 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:283` | `"date_future": "#FDE68A",` |
+| `src/getmoredone/theme.py:284` | `"date_future": "#FDE68A",` |
 
 ### `#fdecec`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:133` | `"critical_tint": "#FDECEC" if mode == "light" else "#3A2328",` |
+| `src/getmoredone/theme.py:134` | `"critical_tint": "#FDECEC" if mode == "light" else "#3A2328",` |
 
 ### `#fee2e2`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:136` | `"on_danger": "#FEE2E2",` |
+| `src/getmoredone/theme.py:137` | `"on_danger": "#FEE2E2",` |
 
 ### `#fef3c7`
 
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/app_settings.py:94` | `priority_level_color_any_high: str = "#FEF3C7"` |
-| `src/getmoredone/theme.py:341` | `LEVEL_ANY_HIGH: "#FEF3C7",` |
+| `src/getmoredone/theme.py:342` | `LEVEL_ANY_HIGH: "#FEF3C7",` |
 
 ### `#ff5a8a`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:125` | `"date_due_text": "#FF5A8A",` |
+| `src/getmoredone/theme.py:126` | `"date_due_text": "#FF5A8A",` |
 
 ### `#ff6f77`
 
@@ -2238,8 +2244,8 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:124` | `"date_start_text": "#FFB347",` |
-| `src/getmoredone/theme.py:289` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
+| `src/getmoredone/theme.py:125` | `"date_start_text": "#FFB347",` |
+| `src/getmoredone/theme.py:290` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
 
 ### `#ffc107`
 
@@ -2275,13 +2281,13 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:430` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
+| `src/getmoredone/theme.py:452` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
 
 ### `#ffd8a8`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:289` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
+| `src/getmoredone/theme.py:290` | `"load_gradient": ["#FFD8A8", "#FFB347", "#F5A6BE", "#EF7292", "#D94B66"],` |
 
 ### `#ffe2ff`
 
@@ -2416,8 +2422,8 @@ Each row is from grep output and includes `file:line` and a short snippet.
 |---|---|
 | `src/getmoredone/screens/status_notice.py:33` | `TRANSIENT_KINDS = frozenset({"info", "blue", "success", "green"})` |
 | `src/getmoredone/screens/timer_window.py:899` | `status_color = "green" if self.timer_state == self.RUNNING else "blue"` |
-| `src/getmoredone/theme.py:19` | `THEME_NAMES = ("davipa", "green", "orange", "pink", "grey", "blue", "purple",` |
-| `src/getmoredone/theme.py:268` | `"blue": palette["primary"],` |
+| `src/getmoredone/theme.py:20` | `THEME_NAMES = ("davipa", "green", "orange", "pink", "grey", "blue", "purple",` |
+| `src/getmoredone/theme.py:269` | `"blue": palette["primary"],` |
 | `tools/generate_ctk_themes.py:48` | `"blue": ["#3B8ED0", "#1F6AA5"],` |
 
 ### `gray`
@@ -2425,7 +2431,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/screens/vps_editors.py:1306` | `separator = ctk.CTkFrame(main_frame, height=2, fg_color="gray")` |
-| `src/getmoredone/theme.py:270` | `"gray": palette["muted_text"],` |
+| `src/getmoredone/theme.py:271` | `"gray": palette["muted_text"],` |
 | `themes/apple_grey.json:176` | `"gray",` |
 | `themes/apple_grey.json:177` | `"gray"` |
 | `themes/base_dark_blue.json:73` | `"border_color": ["gray", "gray"]` |
@@ -2590,14 +2596,14 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:107` | `"surface": _theme_value("CTkFrame", "fg_color", "gray17"),` |
+| `src/getmoredone/theme.py:108` | `"surface": _theme_value("CTkFrame", "fg_color", "gray17"),` |
 
 ### `gray20`
 
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/screens/item_editor_weekly_tactic_dialog.py:281` | `) or subsegment_color or self.segment_colors_by_id.get(segment_id, "gray20")` |
-| `src/getmoredone/theme.py:98` | `input_surface = _theme_value("CTkComboBox", "fg_color", _theme_value("CTkEntry", "fg_color", "gray20"))` |
+| `src/getmoredone/theme.py:99` | `input_surface = _theme_value("CTkComboBox", "fg_color", _theme_value("CTkEntry", "fg_color", "gray20"))` |
 | `themes/apple_grey.json:127` | `"gray20",` |
 | `themes/apple_grey.json:303` | `"gray20"` |
 | `themes/apple_grey.json:331` | `"gray20"` |
@@ -2630,7 +2636,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:120` | `"surface_subtle": _theme_value("CTkFrame", "top_fg_color", "gray21"),` |
+| `src/getmoredone/theme.py:121` | `"surface_subtle": _theme_value("CTkFrame", "top_fg_color", "gray21"),` |
 | `themes/apple_grey.json:325` | `"gray21"` |
 | `themes/base_dark_blue.json:131` | `"label_fg_color": ["gray80", "gray21"]` |
 | `themes/black_white.json:325` | `"gray21"` |
@@ -2645,8 +2651,8 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:108` | `"ghost_hover": _theme_value("DropdownMenu", "hover_color", "gray28"),` |
-| `src/getmoredone/theme.py:109` | `"border": _theme_value("CTkFrame", "border_color", "gray28"),` |
+| `src/getmoredone/theme.py:109` | `"ghost_hover": _theme_value("DropdownMenu", "hover_color", "gray28"),` |
+| `src/getmoredone/theme.py:110` | `"border": _theme_value("CTkFrame", "border_color", "gray28"),` |
 | `themes/apple_grey.json:335` | `"gray28"` |
 | `themes/base_dark_blue.json:13` | `"border_color": ["gray65", "gray28"]` |
 | `themes/base_dark_blue.json:135` | `"hover_color": ["gray75", "gray28"],` |
@@ -2694,7 +2700,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | `src/getmoredone/screens/column_resize.py:360` | `fg_color=fg_color if fg_color is not None else ("gray70", "gray30"),` |
 | `src/getmoredone/screens/item_editor.py:239` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
-| `src/getmoredone/theme.py:122` | `"chip_bg": "gray30",` |
+| `src/getmoredone/theme.py:123` | `"chip_bg": "gray30",` |
 
 ### `gray36`
 
@@ -2944,7 +2950,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:96` | `muted_text = _theme_value("CTkEntry", "placeholder_text_color", "gray62")` |
+| `src/getmoredone/theme.py:97` | `muted_text = _theme_value("CTkEntry", "placeholder_text_color", "gray62")` |
 | `themes/base_dark_blue.json:35` | `"placeholder_text_color": ["gray52", "gray62"]` |
 | `themes/blue.json:79` | `"gray62"` |
 | `themes/davipa.json:79` | `"gray62"` |
@@ -3044,7 +3050,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:97` | `label_text = _theme_value("CTkLabel", "text_color", "gray84")` |
+| `src/getmoredone/theme.py:98` | `label_text = _theme_value("CTkLabel", "text_color", "gray84")` |
 | `themes/apple_grey.json:103` | `"gray84"` |
 | `themes/apple_grey.json:132` | `"gray84"` |
 | `themes/apple_grey.json:157` | `"gray84"` |
@@ -3184,15 +3190,15 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | `src/getmoredone/screens/timer_window.py:899` | `status_color = "green" if self.timer_state == self.RUNNING else "blue"` |
 | `src/getmoredone/screens/timer_window.py:1066` | `self._update_status_label("Recording...", "green")` |
 | `src/getmoredone/screens/timer_window.py:1104` | `self._update_status_label("Working...", "green")` |
-| `src/getmoredone/theme.py:19` | `THEME_NAMES = ("davipa", "green", "orange", "pink", "grey", "blue", "purple",` |
-| `src/getmoredone/theme.py:260` | `"green": palette["success_strong"],` |
+| `src/getmoredone/theme.py:20` | `THEME_NAMES = ("davipa", "green", "orange", "pink", "grey", "blue", "purple",` |
+| `src/getmoredone/theme.py:261` | `"green": palette["success_strong"],` |
 | `tools/generate_ctk_themes.py:44` | `"green": ["#2CC985", "#2FA572"],` |
 
 ### `grey`
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:19` | `THEME_NAMES = ("davipa", "green", "orange", "pink", "grey", "blue", "purple",` |
+| `src/getmoredone/theme.py:20` | `THEME_NAMES = ("davipa", "green", "orange", "pink", "grey", "blue", "purple",` |
 | `tools/generate_ctk_themes.py:47` | `"grey": ["#475569", "#334155"],` |
 
 ### `orange`
@@ -3201,8 +3207,8 @@ Each row is from grep output and includes `file:line` and a short snippet.
 |---|---|
 | `src/getmoredone/screens/timer_window.py:869` | `self._update_status_label("Paused", "orange")` |
 | `src/getmoredone/screens/timer_window.py:1032` | `self._update_status_label("Resting — Resume starts another block", "orange")` |
-| `src/getmoredone/theme.py:19` | `THEME_NAMES = ("davipa", "green", "orange", "pink", "grey", "blue", "purple",` |
-| `src/getmoredone/theme.py:265` | `"orange": palette["warning"],` |
+| `src/getmoredone/theme.py:20` | `THEME_NAMES = ("davipa", "green", "orange", "pink", "grey", "blue", "purple",` |
+| `src/getmoredone/theme.py:266` | `"orange": palette["warning"],` |
 | `tools/generate_ctk_themes.py:45` | `"orange": ["#C2410C", "#9A3412"],` |
 
 ### `red`
@@ -3214,7 +3220,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | `src/getmoredone/screens/timer_window.py:926` | `self._update_status_label("Stopped", "red")` |
 | `src/getmoredone/screens/timer_window.py:978` | `self._update_status_label("⏰ BREAK OVER! ⏰", "red")` |
 | `src/getmoredone/screens/timer_window.py:1081` | `self._update_status_label("Not saved — try Done again", "red")` |
-| `src/getmoredone/theme.py:263` | `"red": palette["danger"],` |
+| `src/getmoredone/theme.py:264` | `"red": palette["danger"],` |
 
 ### `white`
 
@@ -3222,8 +3228,8 @@ Each row is from grep output and includes `file:line` and a short snippet.
 |---|---|
 | `src/getmoredone/screens/item_editor_weekly_tactic_dialog.py:390` | `return "white"` |
 | `src/getmoredone/screens/item_editor_weekly_tactic_dialog.py:393` | `return "black" if luminance > 160 else "white"` |
-| `src/getmoredone/theme.py:123` | `"chip_text": "white",` |
-| `src/getmoredone/theme.py:273` | `"white": palette["body_text"],` |
+| `src/getmoredone/theme.py:124` | `"chip_text": "white",` |
+| `src/getmoredone/theme.py:274` | `"white": palette["body_text"],` |
 
 ### `yellow`
 
@@ -3231,14 +3237,14 @@ Each row is from grep output and includes `file:line` and a short snippet.
 |---|---|
 | `src/getmoredone/screens/settings.py:569` | `word = "yellow" if level == "warning" else "red"` |
 | `src/getmoredone/screens/timer_window.py:961` | `self._update_status_label("⏰ BREAK TIME! ⏰", "yellow")` |
-| `src/getmoredone/theme.py:266` | `"yellow": palette["warning"],` |
+| `src/getmoredone/theme.py:267` | `"yellow": palette["warning"],` |
 
 ### Theme API Occurrences
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/theme.py:60` | `ctk.set_appearance_mode(mode)` |
-| `src/getmoredone/theme.py:68` | `ctk.set_default_color_theme(str(theme_path))` |
+| `src/getmoredone/theme.py:61` | `ctk.set_appearance_mode(mode)` |
+| `src/getmoredone/theme.py:69` | `ctk.set_default_color_theme(str(theme_path))` |
 
 ### Tuple / Appearance Tuple Occurrences
 

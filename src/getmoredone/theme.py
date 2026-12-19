@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from pathlib import Path
 from typing import Dict, NamedTuple, Optional, Tuple
 
@@ -423,6 +424,27 @@ def vps_level_colors() -> Dict[str, str]:
         "Month": "#059669",
         "Week": "#0284C7",
     }
+
+
+class OverlayTransparency(NamedTuple):
+    """How to make a borderless window see-through on this platform."""
+    attribute: str      # the ``wm attributes`` flag
+    value: object       # its value
+    background: str     # the window and canvas background that shows through
+
+
+def overlay_transparency(platform: str = sys.platform) -> Optional[OverlayTransparency]:
+    """See-through window settings for the confetti overlay, or ``None``.
+
+    macOS draws ``systemTransparent`` as clear in a ``-transparent`` window;
+    Windows makes one key colour clear with ``-transparentcolor`` (a colour
+    none of ``celebration_colors`` uses). Plain Tk on Linux has neither.
+    """
+    if platform == "darwin":
+        return OverlayTransparency("-transparent", True, "systemTransparent")
+    if platform.startswith("win"):
+        return OverlayTransparency("-transparentcolor", "#010203", "#010203")
+    return None
 
 
 def celebration_colors() -> Tuple[str, ...]:
