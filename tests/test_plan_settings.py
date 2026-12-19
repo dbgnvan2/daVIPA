@@ -658,6 +658,8 @@ def _date_increment_stub(settings, app, label, box_height="86"):
         plan_items_col_width_var=SimpleNamespace(get=lambda: "260"),
         put_off_warning_times_var=SimpleNamespace(get=lambda: "3"),
         put_off_danger_times_var=SimpleNamespace(get=lambda: "5"),
+        put_off_warning_color_var=SimpleNamespace(get=lambda: ""),
+        put_off_danger_color_var=SimpleNamespace(get=lambda: ""),
         date_increment_status_label=label,
     )
     stub._parse_positive_int = lambda value, default: int(value)

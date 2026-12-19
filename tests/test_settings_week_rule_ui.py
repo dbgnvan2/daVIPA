@@ -30,6 +30,8 @@ def _save_stub(settings, rule_label):
         drag_schedule_box_height_var=SimpleNamespace(get=lambda: "86"),
         put_off_warning_times_var=SimpleNamespace(get=lambda: "3"),
         put_off_danger_times_var=SimpleNamespace(get=lambda: "5"),
+        put_off_warning_color_var=SimpleNamespace(get=lambda: ""),
+        put_off_danger_color_var=SimpleNamespace(get=lambda: ""),
         _parse_positive_int=lambda value, default: int(value),
     )
 

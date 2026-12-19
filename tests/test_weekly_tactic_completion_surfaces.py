@@ -54,7 +54,6 @@ def _drive_today(manager, item_id):
     stub = SimpleNamespace(
         db_manager=manager,
         refresh=lambda: None,
-        _session_completed_count=0,
         _maybe_show_completion_confetti=lambda: None,
     )
     TodayScreen.complete_item(stub, item_id)

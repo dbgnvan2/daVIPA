@@ -21,6 +21,10 @@ from src.getmoredone.screens.settings import SettingsScreen
 def settings_file(tmp_path, monkeypatch):
     path = tmp_path / "settings.json"
     monkeypatch.setattr(AppSettings, "get_settings_path", classmethod(lambda cls: path))
+    # The icon cache holds images made for an earlier test's Tk root, which
+    # this test's root cannot draw; the app itself only ever has one root.
+    from src.getmoredone.utils.icon_loader import IconLoader
+    monkeypatch.setattr(IconLoader, "_cache", {})
     return path
 
 
@@ -40,6 +44,8 @@ def _stub(settings, warning, danger):
         plan_items_col_width_var=SimpleNamespace(get=lambda: "260"),
         put_off_warning_times_var=SimpleNamespace(get=lambda: warning),
         put_off_danger_times_var=SimpleNamespace(get=lambda: danger),
+        put_off_warning_color_var=SimpleNamespace(get=lambda: ""),
+        put_off_danger_color_var=SimpleNamespace(get=lambda: ""),
         date_increment_status_label=object(),
     )
     stub._parse_positive_int = (
@@ -99,6 +105,44 @@ def test_pocm35_the_fields_show_the_stored_limits(settings_file, tmp_path):
         screen.save_date_increment_settings()
         loaded = AppSettings.load()
         assert (loaded.put_off_warning_times, loaded.put_off_danger_times) == (4, 6)
+    finally:
+        root.destroy()
+        db.close()
+
+
+def test_pocm36_pick_reset_and_save_the_colours(settings_file, tmp_path, monkeypatch):
+    """Pick Colour sets the colour and swatch, Reset goes back to the theme's,
+    and the section's Save writes both colours."""
+    ctk = pytest.importorskip("customtkinter")
+    import src.getmoredone.screens.settings as settings_mod
+    from src.getmoredone.db_manager import DatabaseManager
+    from src.getmoredone.theme import status_text_color
+
+    AppSettings(put_off_danger_color="#AA0000").save()
+    db = DatabaseManager(str(tmp_path / "test.db"))
+    try:
+        root = ctk.CTk()
+    except Exception as exc:
+        pytest.skip(f"No GUI display available: {exc}")
+    root.withdraw()
+    try:
+        screen = SettingsScreen(root, db_manager=db, app=SimpleNamespace())
+        assert screen.put_off_danger_color_var.get() == "#AA0000"
+        assert screen.put_off_warning_color_var.get() == ""
+        assert screen.put_off_warning_swatch.cget("fg_color") == status_text_color("warning")
+
+        monkeypatch.setattr(settings_mod.colorchooser, "askcolor",
+                            lambda **kw: ((1, 2, 3), "#ffee00"))
+        screen.put_off_warning_pick_btn.invoke()
+        assert screen.put_off_warning_color_var.get() == "#FFEE00"
+        assert screen.put_off_warning_swatch.cget("fg_color") == "#FFEE00"
+
+        screen.put_off_danger_reset_btn.invoke()
+        assert screen.put_off_danger_color_var.get() == ""
+
+        screen.save_date_increment_settings()
+        loaded = AppSettings.load()
+        assert (loaded.put_off_warning_color, loaded.put_off_danger_color) == ("#FFEE00", "")
     finally:
         root.destroy()
         db.close()

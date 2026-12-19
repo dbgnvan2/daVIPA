@@ -232,3 +232,38 @@ def test_pocm34_a_count_that_falls_clears_the_shade():
         assert _shade(dialog)[0] == "transparent"
     finally:
         dialog.destroy()
+
+
+# ------------------------------------------ POC-M3.6 — chosen colours
+
+
+@pytest.mark.parametrize("times, level", [(3, "warning"), (5, "danger")])
+def test_pocm36_a_chosen_colour_is_the_fill(times, level):
+    item = _moved_item()
+    item.put_off_count = times
+    dialog, _ = _editor(item)
+    try:
+        dialog.app_settings.put_off_warning_times = 3
+        dialog.app_settings.put_off_danger_times = 5
+        setattr(dialog.app_settings, f"put_off_{level}_color", "#123456")
+        dialog._refresh_put_off_display(item)
+        fill, text_color, _ = _shade(dialog)
+        assert fill == "#123456"
+        assert text_color == pick_text_color("#123456")
+    finally:
+        dialog.destroy()
+
+
+def test_pocm36_a_blank_or_bad_colour_falls_back_to_the_theme():
+    item = _moved_item()
+    item.put_off_count = 3
+    dialog, _ = _editor(item)
+    try:
+        dialog.app_settings.put_off_warning_times = 3
+        dialog.app_settings.put_off_danger_times = 5
+        for value in ("", "not-a-colour"):
+            dialog.app_settings.put_off_warning_color = value
+            dialog._refresh_put_off_display(item)
+            assert _shade(dialog)[0] == status_text_color("warning")
+    finally:
+        dialog.destroy()
