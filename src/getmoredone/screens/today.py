@@ -92,7 +92,6 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
         self._week_action_segment_cache = {}
         self._item_lineage_cache = {}
         self._completion_badge_image = None
-        self._session_completed_count = 0
         self._confetti_overlay = None
         # Drag-to-top (pin) state for the Today list
         self._pin_drag_item_id = None
@@ -696,7 +695,6 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
         # collision, and the five sibling screens report unconditionally.
         notify_weekly_tactic_changes(self.db_manager, self)
         if completed:
-            self._session_completed_count += 1
             self.refresh()
             self._maybe_show_completion_confetti()
 
@@ -710,10 +708,18 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
         return self._completion_badge_image
 
     def _maybe_show_completion_confetti(self):
+        """Confetti on every Nth item completed today (N from Settings).
+
+        Counted from the items completed today rather than a counter on this
+        screen: Today is rebuilt each time it is shown, so a counter went back
+        to 0 on every visit and "every 3" rarely came round (2026-12-19).
+        """
         threshold = int(getattr(self.settings, "completion_confetti_threshold", 0) or 0)
         if threshold <= 0:
             return
-        if self._session_completed_count % threshold != 0:
+        done_today = sum(
+            1 for item in self.get_todays_items() if item.status == "completed")
+        if done_today == 0 or done_today % threshold != 0:
             return
         self._show_confetti_overlay()
 
@@ -726,7 +732,9 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
         self.update_idletasks()
         overlay = tk.Canvas(self, highlightthickness=0, bg=self.winfo_toplevel().cget("bg"), bd=0)
         overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
-        overlay.lift()
+        # Not ``overlay.lift()``: on a Canvas that name is ``tag_raise``, which
+        # needs an item and raised TclError here, so the confetti never showed.
+        tk.Misc.lift(overlay)
         self._confetti_overlay = overlay
 
         width = max(1, self.winfo_width())
