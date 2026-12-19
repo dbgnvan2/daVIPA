@@ -2,7 +2,9 @@
 
 Purpose: the confetti never showed -- ``overlay.lift()`` on a Canvas is
          ``tag_raise`` and raised TclError -- and its count lived on the Today
-         screen, which is rebuilt on every visit (fixed 2026-12-19). The badge
+         screen, which is rebuilt on every visit (fixed 2026-12-19). The count
+         is now ticks since launch, kept on the app, so reopening an item does
+         not take one off; and a run lasts ``CONFETTI_SECONDS`` (3). The badge
          is checked here too, as the other half of what the user reported.
 Tests:   this file
 
@@ -21,7 +23,11 @@ import src.getmoredone.screens.today as today_mod
 from src.getmoredone.app_settings import AppSettings
 from src.getmoredone.db_manager import DatabaseManager
 from src.getmoredone.models import ActionItem
-from src.getmoredone.screens.today import TodayScreen
+from src.getmoredone.screens.today import (
+    CONFETTI_FRAME_MS,
+    TodayScreen,
+    confetti_frames,
+)
 
 
 @pytest.fixture
@@ -46,11 +52,16 @@ def _item(db, title):
     return created if isinstance(created, str) else created.id
 
 
-def _screen(root, db):
+def _app():
     app = MagicMock()
     app.vps_manager.get_segment_colors_by_id.return_value = {}
     app.vps_manager.get_segment_color_map.return_value = {}
-    screen = TodayScreen(root, db, app)
+    app.completions_this_run = 0
+    return app
+
+
+def _screen(root, db, app=None):
+    screen = TodayScreen(root, db, app or _app())
     screen.pack(fill="both", expand=True)
     screen.update_idletasks()
     return screen
@@ -71,14 +82,45 @@ def test_confetti_counts_completions_across_visits(env):
     AppSettings(completion_confetti_threshold=2).save()
     first, second = _item(db, "A"), _item(db, "B")
 
-    screen = _screen(root, db)
+    app = _app()
+    screen = _screen(root, db, app)
     screen.complete_item(first)
     assert screen._confetti_overlay is None, "confetti on the 1st of every 2"
     screen.destroy()
 
-    screen = _screen(root, db)          # what leaving and returning does
+    screen = _screen(root, db, app)     # what leaving and returning does
     screen.complete_item(second)
     assert screen._confetti_overlay is not None, "the count went back to 0"
+
+
+def test_reopening_an_item_does_not_take_a_tick_off(env):
+    """Every 3rd: tick A, reopen A, tick A again, tick B -- the 3rd tick
+    celebrates, though only two items are completed today."""
+    root, db, _ = env
+    AppSettings(completion_confetti_threshold=3).save()
+    first, second = _item(db, "A"), _item(db, "B")
+    screen = _screen(root, db)
+    screen.complete_item(first)
+    db.uncomplete_action_item(first)
+    screen.complete_item(first)
+    assert screen._confetti_overlay is None, "confetti on the 2nd of every 3"
+    screen.complete_item(second)
+    assert screen._confetti_overlay is not None, "the reopen took a tick off"
+
+
+def test_a_confetti_run_lasts_three_seconds(env):
+    """The run is 3 seconds of frames, and ends on the last one."""
+    root, db, _ = env
+    assert abs(confetti_frames() * CONFETTI_FRAME_MS - 3000) < CONFETTI_FRAME_MS
+
+    AppSettings(completion_confetti_threshold=1).save()
+    screen = _screen(root, db)
+    screen._show_confetti_overlay()
+    overlay = screen._confetti_overlay
+    screen._animate_confetti(overlay, [], confetti_frames() - 1, 100)
+    assert screen._confetti_overlay is overlay, "ended before the 3 seconds"
+    screen._animate_confetti(overlay, [], confetti_frames(), 100)
+    assert screen._confetti_overlay is None, "still running after the 3 seconds"
 
 
 def test_no_confetti_when_switched_off(env):
