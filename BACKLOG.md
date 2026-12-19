@@ -23,6 +23,24 @@ One batch at a time in this checkout (`CLAUDE.md`). What is here is open work:
 adjacent issues from recent batches, screen reports, the carried-forward
 features, and the long-standing bugs, requests and user stories at the end.
 
+## Follow-ups from the put-off count batch (POC, filed 2026-12-18)
+
+Spec: `docs/spec_2026-12-18_put_off_count.md`.
+
+- **POC-A1 — a stale full-object save writes an old Start Date back, and now
+  also counts it as a put-off.** The Timer window holds its `ActionItem` for
+  the whole session and saves it whole (`screens/timer_window.py`, the
+  `update_action_item(self.item)` calls), so an item pushed from Today while
+  its timer runs is moved back when the session ends, and that move back adds
+  one to its put-off count, which nothing removes. The Item Editor has the same
+  shape: `build_item_from_form` writes the Start the form showed at open. The
+  silent move back is older than POC; the count only makes it visible. Fix:
+  the timer's saves change notes and minutes only, so make them column-only
+  updates. Medium.
+- **POC-A2 — the Item Editor's Save and the bulk edit write no
+  `reschedule_history` row**, so that table is an incomplete record of moves.
+  POC counts them; the history does not show them. Low-medium.
+
 ## Adjacent issues — the calendar sign-in hang (GCH, filed 2026-12-08)
 
 Spec: `docs/spec_2026-12-07_calendar_oauth_hang.md`. Found while bounding every
