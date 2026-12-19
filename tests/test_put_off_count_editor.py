@@ -1,7 +1,7 @@
 """The Item Editor shows the put-off count.
 
-Purpose: POC-M3 -- a read-only Put off cell in the Action Plan block, first
-         row left (layout of 2026-12-19), and no other cell moved or lost.
+Purpose: POC-M3 -- a read-only Put off line on the Dates tab under Orig Due
+         (2026-12-19), and the Action Plan block's cells where the user put them.
 Spec:    docs/spec_2026-12-18_put_off_count.md
 Tests:   this file
 
@@ -29,7 +29,7 @@ from tests.test_editor_start_date_modal import (  # noqa: E402,F401
 )
 
 # (row, column) of each label in the Action Plan block.
-PLAN_LABELS = {(0, 0): "Put off:", (0, 2): "Orig. Week:",
+PLAN_LABELS = {(0, 0): "Orig. Week:",
                (1, 0): "Depth:", (1, 2): "Work Block:",
                (2, 0): "Project:", (3, 0): "Wk Tactic:"}
 
@@ -54,11 +54,9 @@ def _field_labels(frame):
 def test_pocm31_the_plan_panel_layout():
     dialog, _ = _editor(_moved_item())
     try:
-        frame = dialog.put_off_label.master
-        assert _field_labels(frame) == PLAN_LABELS
+        assert _field_labels(dialog.action_plan_frame) == PLAN_LABELS
         # Each value sits just right of its label.
-        assert _cell(dialog.put_off_label) == (0, 1)
-        assert _cell(dialog.weekly_tactic_start_entry) == (0, 3)
+        assert _cell(dialog.weekly_tactic_start_entry) == (0, 1)
         assert _cell(dialog.plan_depth_combo) == (1, 1)
         assert _cell(dialog.plan_work_block_combo) == (1, 3)
         assert _cell(dialog.project_label) == (2, 1)
@@ -97,11 +95,26 @@ def test_pocm32_a_new_item_reads_never():
 def test_pocm33_the_row_is_read_only():
     dialog, _ = _editor(_moved_item())
     try:
-        frame = dialog.put_off_label.master
         assert isinstance(dialog.put_off_label, ctk.CTkLabel)
-        in_cell = [child for child in frame.winfo_children()
-                   if child.grid_info() and _cell(child) == (0, 1)]
-        assert not [child for child in in_cell if isinstance(child, ctk.CTkEntry)]
+        row, column = _cell(dialog.put_off_label)
+        in_row = [child for child in dialog.tab_dates.winfo_children()
+                  if child.grid_info() and _cell(child)[0] == row]
+        assert not [child for child in in_row if isinstance(child, ctk.CTkEntry)]
+    finally:
+        dialog.destroy()
+
+
+def test_put_off_sits_under_orig_due_on_the_dates_tab():
+    dialog, _ = _editor(_moved_item())
+    try:
+        assert dialog.put_off_label.master is dialog.tab_dates
+        put_off_row, column = _cell(dialog.put_off_label)
+        assert column == 1
+        assert put_off_row == _cell(dialog.original_due_date_label)[0] + 1
+        caption = [child for child in dialog.tab_dates.winfo_children()
+                   if isinstance(child, ctk.CTkLabel) and child.grid_info()
+                   and _cell(child) == (put_off_row, 0)]
+        assert [c.cget("text") for c in caption] == ["Put off:"]
     finally:
         dialog.destroy()
 
