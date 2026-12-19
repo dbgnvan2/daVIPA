@@ -78,6 +78,21 @@ def put_off_text(times: int, days: int) -> str:
     return f"{times} {time_word}, {days} {day_word}"
 
 
+def put_off_level(times: int, warning_at: int = 3, danger_at: int = 5) -> Optional[str]:
+    """``"danger"``, ``"warning"`` or ``None`` for a put-off count.
+
+    Purpose: POC-M3.4 -- an item put off often enough stands out.
+    Spec:    docs/spec_2026-12-18_put_off_count.md
+    Tests:   tests/test_put_off_count_editor.py::test_pocm34_the_level_for_each_count
+    """
+    times = times or 0
+    if times >= danger_at:
+        return "danger"
+    if times >= warning_at:
+        return "warning"
+    return None
+
+
 def _get_weekly_debug_logger() -> logging.Logger:
     logger = logging.getLogger("getmoredone.weekly_tactic")
     if logger.handlers:
@@ -1797,12 +1812,29 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         self.orig_week_label.configure(text=stamp or "-")
 
     def _refresh_put_off_display(self, item) -> None:
-        """Show ``item``'s put-off count on the Dates tab."""
-        if item is None:
-            self.put_off_label.configure(text=put_off_text(0, 0))
-        else:
+        """Show ``item``'s put-off count on the Dates tab, shaded by level.
+
+        POC-M3.4 -- warning from ``put_off_warning_times`` put-offs, danger
+        from ``put_off_danger_times``; the text colour is derived from the
+        fill for contrast. Below both it is plain text, as before.
+        """
+        times = item.put_off_count if item is not None else 0
+        days = item.put_off_days if item is not None else 0
+        settings = getattr(self, "app_settings", None)
+        level = put_off_level(
+            times,
+            getattr(settings, "put_off_warning_times", 3),
+            getattr(settings, "put_off_danger_times", 5),
+        )
+        if level is None:
             self.put_off_label.configure(
-                text=put_off_text(item.put_off_count, item.put_off_days))
+                text=put_off_text(times, days), fg_color="transparent",
+                text_color=ctk.ThemeManager.theme["CTkLabel"]["text_color"])
+        else:
+            fill = status_text_color(level)
+            self.put_off_label.configure(
+                text=put_off_text(times, days), fg_color=fill,
+                text_color=pick_text_color(fill), corner_radius=6)
 
     def _start_sash_drag(self, event):
         """Begin dragging the sash between the left and right columns."""

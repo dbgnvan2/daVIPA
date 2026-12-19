@@ -118,6 +118,7 @@ takes a `tmp_path` database.
 | POC-M3.1 | The Action Plan panel has a new last row labelled `Put off:`, and still holds Project, Wk Tactic, Orig. Week, Depth and Work Block in their present rows | `test_pocm31_the_plan_panel_gains_a_row_and_loses_none` |
 | POC-M3.2 | For count 3 and days 14 the row reads `3 times, 14 days`; for count 1 and days 1, `1 time, 1 day`; for count 0, `Never` | `test_pocm32_the_row_wording` |
 | POC-M3.3 | The row is a label, not an entry: it cannot be edited | `test_pocm33_the_row_is_read_only` |
+| POC-M3.4 | Added 2026-12-19. At 3 or more put-offs the line is shaded in the theme's warning colour, at 5 or more in its danger colour, with text colour derived from the fill; below 3 it is plain. The two limits are `put_off_warning_times` and `put_off_danger_times` in settings.json | `test_pocm34_the_level_for_each_count`, `test_pocm34_the_line_is_shaded_by_level`, `test_pocm34_the_limits_come_from_settings` |
 
 ### POC-M4 — the record
 

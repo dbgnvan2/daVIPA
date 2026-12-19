@@ -31,7 +31,7 @@ rg --sort path --no-config -n -H -i '#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|"(darkg
 - Named colors (match count): **633**
 - Tuple colors / appearance tuples (match count): **3**
 - CustomTkinter theme API usage (`set_default_color_theme`/`set_appearance_mode`) line count: **2**
-- Widget explicit overrides (line count): **506**
+- Widget explicit overrides (line count): **510**
 
 Lines returned per scan. `scan_all` refuses an empty scan, so
 this table is not the blindness check -- it is here to localise
@@ -46,17 +46,17 @@ and theme_files line counts.
 | `theme_api` | 2 |
 | `theme_files` | 1292 |
 | `tuples` | 3 |
-| `widget` | 506 |
+| `widget` | 510 |
 
 Widget override property breakdown:
 
 | Property | Count |
 |---|---:|
 | `border_color` | 21 |
-| `corner_radius` | 60 |
-| `fg_color` | 246 |
+| `corner_radius` | 61 |
+| `fg_color` | 248 |
 | `hover_color` | 1 |
-| `text_color` | 184 |
+| `text_color` | 186 |
 
 AppSettings persisted color/theme fields:
 
@@ -69,36 +69,36 @@ src/getmoredone/app_settings.py:89:    # The defaults are duplicated from theme.
 src/getmoredone/app_settings.py:93:    priority_level_color_any_critical: str = "#DCFCE7"
 src/getmoredone/app_settings.py:94:    priority_level_color_any_high: str = "#FEF3C7"
 src/getmoredone/app_settings.py:95:    priority_level_color_no_high_or_critical: str = ""
-src/getmoredone/app_settings.py:151:    # theme's own ``surface_subtle``, so an existing install looks unchanged
-src/getmoredone/app_settings.py:153:    # a dark one, for the reason ``theme.priority_level_fill_colors`` gives.
-src/getmoredone/app_settings.py:154:    list_date_band_color: str = ""
-src/getmoredone/app_settings.py:157:    # Drag Schedule date box text color (hex)
-src/getmoredone/app_settings.py:158:    drag_schedule_date_text_color: str = "#FFFFFF"
-src/getmoredone/app_settings.py:377:                settings.appearance_mode = cls._normalize_appearance_mode(
-src/getmoredone/app_settings.py:378:                    settings.appearance_mode)
-src/getmoredone/app_settings.py:379:                settings.theme_name = cls._normalize_theme_name(
-src/getmoredone/app_settings.py:380:                    settings.theme_name)
-src/getmoredone/app_settings.py:393:                settings.list_date_band_color = cls._normalize_list_date_band_color(
-src/getmoredone/app_settings.py:394:                    getattr(settings, "list_date_band_color", "")
-src/getmoredone/app_settings.py:516:        self.appearance_mode = self._normalize_appearance_mode(
-src/getmoredone/app_settings.py:517:            self.appearance_mode)
-src/getmoredone/app_settings.py:518:        self.theme_name = self._normalize_theme_name(self.theme_name)
-src/getmoredone/app_settings.py:531:        self.list_date_band_color = self._normalize_list_date_band_color(
-src/getmoredone/app_settings.py:532:            self.list_date_band_color
-src/getmoredone/app_settings.py:728:        _normalize_theme_name defers its import for the same reason.
-src/getmoredone/app_settings.py:798:    def _normalize_appearance_mode(value: Optional[str]) -> str:
-src/getmoredone/app_settings.py:804:    def _normalize_theme_name(value: Optional[str]) -> str:
-src/getmoredone/app_settings.py:805:        """Coerce a persisted theme name, using theme.py's list and no other.
-src/getmoredone/app_settings.py:807:        This held a SECOND hardcoded copy of the theme names. Adding a theme to
-src/getmoredone/app_settings.py:810:        load, because the new name was not in the copy. Picking a new theme
-src/getmoredone/app_settings.py:813:        Imported inside the function: theme.py pulls in customtkinter, and
-src/getmoredone/app_settings.py:817:        from .theme import normalize_theme_name
-src/getmoredone/app_settings.py:819:        return normalize_theme_name(value)
-src/getmoredone/app_settings.py:830:    def _normalize_list_date_band_color(value: object) -> str:
-src/getmoredone/app_settings.py:831:        """DBC-M1.1 -- a stored band colour, or ``""`` for the theme's own.
-src/getmoredone/app_settings.py:835:        nothing unusable reaches ``theme.date_band_colors``, which carried the
-src/getmoredone/app_settings.py:840:        normalized = normalize_hex_color(value)
-src/getmoredone/app_settings.py:844:                "the theme's own band colour. Set it again in Settings > "
+src/getmoredone/app_settings.py:156:    # theme's own ``surface_subtle``, so an existing install looks unchanged
+src/getmoredone/app_settings.py:158:    # a dark one, for the reason ``theme.priority_level_fill_colors`` gives.
+src/getmoredone/app_settings.py:159:    list_date_band_color: str = ""
+src/getmoredone/app_settings.py:162:    # Drag Schedule date box text color (hex)
+src/getmoredone/app_settings.py:163:    drag_schedule_date_text_color: str = "#FFFFFF"
+src/getmoredone/app_settings.py:382:                settings.appearance_mode = cls._normalize_appearance_mode(
+src/getmoredone/app_settings.py:383:                    settings.appearance_mode)
+src/getmoredone/app_settings.py:384:                settings.theme_name = cls._normalize_theme_name(
+src/getmoredone/app_settings.py:385:                    settings.theme_name)
+src/getmoredone/app_settings.py:398:                settings.list_date_band_color = cls._normalize_list_date_band_color(
+src/getmoredone/app_settings.py:399:                    getattr(settings, "list_date_band_color", "")
+src/getmoredone/app_settings.py:521:        self.appearance_mode = self._normalize_appearance_mode(
+src/getmoredone/app_settings.py:522:            self.appearance_mode)
+src/getmoredone/app_settings.py:523:        self.theme_name = self._normalize_theme_name(self.theme_name)
+src/getmoredone/app_settings.py:536:        self.list_date_band_color = self._normalize_list_date_band_color(
+src/getmoredone/app_settings.py:537:            self.list_date_band_color
+src/getmoredone/app_settings.py:733:        _normalize_theme_name defers its import for the same reason.
+src/getmoredone/app_settings.py:803:    def _normalize_appearance_mode(value: Optional[str]) -> str:
+src/getmoredone/app_settings.py:809:    def _normalize_theme_name(value: Optional[str]) -> str:
+src/getmoredone/app_settings.py:810:        """Coerce a persisted theme name, using theme.py's list and no other.
+src/getmoredone/app_settings.py:812:        This held a SECOND hardcoded copy of the theme names. Adding a theme to
+src/getmoredone/app_settings.py:815:        load, because the new name was not in the copy. Picking a new theme
+src/getmoredone/app_settings.py:818:        Imported inside the function: theme.py pulls in customtkinter, and
+src/getmoredone/app_settings.py:822:        from .theme import normalize_theme_name
+src/getmoredone/app_settings.py:824:        return normalize_theme_name(value)
+src/getmoredone/app_settings.py:835:    def _normalize_list_date_band_color(value: object) -> str:
+src/getmoredone/app_settings.py:836:        """DBC-M1.1 -- a stored band colour, or ``""`` for the theme's own.
+src/getmoredone/app_settings.py:840:        nothing unusable reaches ``theme.date_band_colors``, which carried the
+src/getmoredone/app_settings.py:845:        normalized = normalize_hex_color(value)
+src/getmoredone/app_settings.py:849:                "the theme's own band colour. Set it again in Settings > "
 ```
 
 Hex top values (20 of 233 distinct):
@@ -2344,7 +2344,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/app_settings.py:158` | `drag_schedule_date_text_color: str = "#FFFFFF"` |
+| `src/getmoredone/app_settings.py:163` | `drag_schedule_date_text_color: str = "#FFFFFF"` |
 | `src/getmoredone/brand.py:48` | `ON_DARK = "#FFFFFF"` |
 | `src/getmoredone/color_contrast.py:157` | `light: str = "#FFFFFF",` |
 | `src/getmoredone/color_contrast.py:165` | `def pick_text_color(bg_hex: str, light: str = "#FFFFFF", dark: str = "#000000") -> str:` |
@@ -2689,7 +2689,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/screens/column_resize.py:360` | `fg_color=fg_color if fg_color is not None else ("gray70", "gray30"),` |
-| `src/getmoredone/screens/item_editor.py:224` | `fg_color=("gray70", "gray30"))` |
+| `src/getmoredone/screens/item_editor.py:239` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
 | `src/getmoredone/theme.py:122` | `"chip_bg": "gray30",` |
 
@@ -2968,7 +2968,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/screens/column_resize.py:360` | `fg_color=fg_color if fg_color is not None else ("gray70", "gray30"),` |
-| `src/getmoredone/screens/item_editor.py:224` | `fg_color=("gray70", "gray30"))` |
+| `src/getmoredone/screens/item_editor.py:239` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
 | `themes/apple_grey.json:286` | `"gray70",` |
 | `themes/base_dark_blue.json:117` | `"unselected_hover_color": ["gray70", "gray41"],` |
@@ -3239,7 +3239,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/screens/item_editor.py:224` | `fg_color=("gray70", "gray30"))` |
+| `src/getmoredone/screens/item_editor.py:239` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
 | `src/getmoredone/screens/vps_segment_editor.py:36` | `self.selected_color = (` |
 

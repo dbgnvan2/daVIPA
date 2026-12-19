@@ -103,6 +103,11 @@ class AppSettings:
     timer_window_y: Optional[int] = None
     timer_warning_minutes: int = 10  # When to show green warning
 
+    # POC-M3.4 -- the editor's Put off line is shaded warning at this many
+    # put-offs, and danger at the second number or more.
+    put_off_warning_times: int = 3
+    put_off_danger_times: int = 5
+
     # Next Action Window settings
     next_action_window_width: int = 500
     next_action_window_height: int = 400

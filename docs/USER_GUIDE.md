@@ -1338,7 +1338,9 @@ Dates:
   where it began.
 - **Put off** — What: How many times the Start Date has been changed, and how many
   calendar days it now sits from the first Start Date — for example `3 times, 14 days`,
-  or `Never`. Read-only. Every Start Date change you make counts, from any screen:
+  or `Never`. Read-only. Put off 3 or 4 times, the line is shaded in the warning colour
+  (yellow); 5 times or more, in red. The two limits are `put_off_warning_times` and
+  `put_off_danger_times` in the settings file. Every Start Date change you make counts, from any screen:
   inline edit, Push, drag-and-drop, the editor's Save, bulk edit, and
   choosing a week with **Set Wk Tactic** (which moves the date into that week). Moving it earlier
   counts too, and makes the days smaller (they can go below zero). Not counted: giving
