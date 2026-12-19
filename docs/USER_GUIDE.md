@@ -1338,11 +1338,18 @@ Dates:
 - **Start Date** — What: When work should start. Why: Schedule intentionally.
 - **Due Date** — What: Deadline. Why: Keep commitments visible.
 - **Today / -1 / +1 / Clear** — What: Quick date controls. Why: Fast scheduling.
-- **Meeting** — What: The start of the Google Calendar event made for this item with
-  **Manage Calendar Event**, or `Not scheduled`. Why: Keep meeting time visible.
+- **Manage Calendar Event / Meeting** — What: One line: the button that makes a Google
+  Calendar event for this item, and beside it the event's start, or `Not scheduled`.
+  Why: Keep meeting time visible.
+- **Priority slider** — What: Four stops, Low, Medium, High and Critical. Moving it sets
+  both Importance and Urgency on the Priority tab to that word; Effort and Value are left
+  as they are. The score shows underneath. Changing Importance or Urgency on the Priority
+  tab moves the slider to the higher of the two. Why: Set an item's priority in one move
+  without opening the Priority tab.
 - **Orig Due** — What: The first due date the item had; it does not change when the due
   date moves. Why: See how far a deadline has slipped.
-- **Done** — What: When the item was completed, or `-`. Why: A record of when it finished.
+- **Done** — What: When the item was completed. Shown only on a completed item. Why: A
+  record of when it finished.
 
 Priority:
 - **Importance, Urgency, Effort-Cost, Value** — What: Priority factors. Why: Compute priority score and compare items.

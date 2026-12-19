@@ -31,7 +31,7 @@ rg --sort path --no-config -n -H -i '#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|"(darkg
 - Named colors (match count): **633**
 - Tuple colors / appearance tuples (match count): **3**
 - CustomTkinter theme API usage (`set_default_color_theme`/`set_appearance_mode`) line count: **2**
-- Widget explicit overrides (line count): **504**
+- Widget explicit overrides (line count): **506**
 
 Lines returned per scan. `scan_all` refuses an empty scan, so
 this table is not the blindness check -- it is here to localise
@@ -46,7 +46,7 @@ and theme_files line counts.
 | `theme_api` | 2 |
 | `theme_files` | 1292 |
 | `tuples` | 3 |
-| `widget` | 504 |
+| `widget` | 506 |
 
 Widget override property breakdown:
 
@@ -54,7 +54,7 @@ Widget override property breakdown:
 |---|---:|
 | `border_color` | 21 |
 | `corner_radius` | 60 |
-| `fg_color` | 244 |
+| `fg_color` | 246 |
 | `hover_color` | 1 |
 | `text_color` | 184 |
 
@@ -2689,7 +2689,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/screens/column_resize.py:360` | `fg_color=fg_color if fg_color is not None else ("gray70", "gray30"),` |
-| `src/getmoredone/screens/item_editor.py:218` | `fg_color=("gray70", "gray30"))` |
+| `src/getmoredone/screens/item_editor.py:224` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
 | `src/getmoredone/theme.py:122` | `"chip_bg": "gray30",` |
 
@@ -2968,7 +2968,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/screens/column_resize.py:360` | `fg_color=fg_color if fg_color is not None else ("gray70", "gray30"),` |
-| `src/getmoredone/screens/item_editor.py:218` | `fg_color=("gray70", "gray30"))` |
+| `src/getmoredone/screens/item_editor.py:224` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
 | `themes/apple_grey.json:286` | `"gray70",` |
 | `themes/base_dark_blue.json:117` | `"unselected_hover_color": ["gray70", "gray41"],` |
@@ -3239,7 +3239,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/screens/item_editor.py:218` | `fg_color=("gray70", "gray30"))` |
+| `src/getmoredone/screens/item_editor.py:224` | `fg_color=("gray70", "gray30"))` |
 | `src/getmoredone/screens/item_editor_text_panels.py:87` | `cursor="sb_v_double_arrow", fg_color=("gray70", "gray30"),` |
 | `src/getmoredone/screens/vps_segment_editor.py:36` | `self.selected_color = (` |
 

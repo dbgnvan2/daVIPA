@@ -58,6 +58,12 @@ if TYPE_CHECKING:
     from ..vps_manager import VPSManager
 
 
+#: The Dates-tab priority slider's four stops, lowest first: the level words
+#: Importance and Urgency share, ordered by their value on the Importance scale.
+PRIORITY_SLIDER_LEVELS = sorted(PriorityFactors.IMPORTANCE,
+                                key=PriorityFactors.IMPORTANCE.get)
+
+
 def put_off_text(times: int, days: int) -> str:
     """The Put off row's wording: ``3 times, 14 days``, or ``Never``.
 
@@ -543,8 +549,51 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         # Tests: tests/test_item_editor_calendar_landing.py
         self.is_meeting_var = ctk.BooleanVar()
 
-        # Calendar Button
-        ctk.CTkButton(tab, text="📅 Manage Calendar Event", command=self.create_calendar_event, **button_style("secondary")).grid(row=r, column=0, columnspan=2, sticky="ew", padx=10, pady=5)
+        # Calendar line: a compact Manage Calendar Event button with the
+        # meeting time beside it (2026-12-19).
+        cal_line = ctk.CTkFrame(tab, fg_color="transparent")
+        cal_line.grid(row=r, column=0, columnspan=2, sticky="w", padx=10, pady=5)
+        self.btn_manage_calendar = ctk.CTkButton(
+            cal_line, text="📅 Manage Calendar Event", height=26,
+            font=ctk.CTkFont(size=12), command=self.create_calendar_event,
+            **button_style("secondary"))
+        self.btn_manage_calendar.pack(side="left")
+        ctk.CTkLabel(cal_line, text="Meeting:", font=ctk.CTkFont(size=11)).pack(
+            side="left", padx=(12, 4))
+        self.meeting_time_label = ctk.CTkLabel(
+            cal_line, text="Not scheduled", font=ctk.CTkFont(size=11))
+        self.meeting_time_label.pack(side="left")
+        r += 1
+
+        # Priority slider: four stops, Low to Critical, that set Importance and
+        # Urgency together. Moving either factor on the Priority tab moves the
+        # slider to the higher of the two. Effort and Value are left alone.
+        # Tests: tests/test_priority_slider.py
+        ctk.CTkLabel(tab, text="Priority:").grid(
+            row=r, column=0, sticky="nw", padx=10, pady=(10, 0))
+        slider_frame = ctk.CTkFrame(tab, fg_color="transparent")
+        slider_frame.grid(row=r, column=1, sticky="ew", padx=(5, 10), pady=(10, 0))
+        # Six equal columns put a label's centre on each of the slider's
+        # stops (0, 1/3, 2/3, 1): the two end labels hug the edges and the two
+        # middle ones span two columns each.
+        for col in range(6):
+            slider_frame.grid_columnconfigure(col, weight=1, uniform="stop")
+        self.priority_slider = ctk.CTkSlider(
+            slider_frame, from_=0, to=len(PRIORITY_SLIDER_LEVELS) - 1,
+            number_of_steps=len(PRIORITY_SLIDER_LEVELS) - 1,
+            command=self._on_priority_slider)
+        self.priority_slider.set(0)
+        self.priority_slider.grid(row=0, column=0, columnspan=6, sticky="ew")
+        self.priority_slider_labels = []
+        for word, (col, span, sticky) in zip(
+                PRIORITY_SLIDER_LEVELS,
+                ((0, 1, "w"), (1, 2, ""), (3, 2, ""), (5, 1, "e"))):
+            label = ctk.CTkLabel(slider_frame, text=word, font=ctk.CTkFont(size=11))
+            label.grid(row=1, column=col, columnspan=span, sticky=sticky)
+            self.priority_slider_labels.append(label)
+        self.dates_priority_label = ctk.CTkLabel(
+            slider_frame, text="", font=ctk.CTkFont(size=12, weight="bold"))
+        self.dates_priority_label.grid(row=2, column=0, columnspan=6, sticky="w")
         r += 1
 
         # Read-only info: a caption in column 0, the value in column 1 under
@@ -552,16 +601,18 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         # Tests: tests/test_item_editor_layout.py::test_dates_tab_info_lines_have_captions
         def info_row(caption, initial):
             nonlocal r
-            ctk.CTkLabel(tab, text=caption, font=ctk.CTkFont(size=11)).grid(
-                row=r, column=0, sticky="w", padx=10)
+            caption_label = ctk.CTkLabel(tab, text=caption, font=ctk.CTkFont(size=11))
+            caption_label.grid(row=r, column=0, sticky="w", padx=10)
             value = ctk.CTkLabel(tab, text=initial, font=ctk.CTkFont(size=11))
             value.grid(row=r, column=1, sticky="w", padx=7)
             r += 1
-            return value
+            return caption_label, value
 
-        self.meeting_time_label = info_row("Meeting:", "Not scheduled")
-        self.original_due_date_label = info_row("Orig Due:", "-")
-        self.completed_at_label = info_row("Done:", "-")
+        _, self.original_due_date_label = info_row("Orig Due:", "-")
+        # Done shows only on a completed item; load puts it back (2026-12-19).
+        self.completed_at_caption, self.completed_at_label = info_row("Done:", "-")
+        self.completed_at_caption.grid_remove()
+        self.completed_at_label.grid_remove()
 
     def _setup_priority_tab(self, tab):
         tab.grid_columnconfigure(1, weight=1)
@@ -1009,7 +1060,10 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         else:
             self.original_due_date_label.configure(text="-")
 
-        # Completed Date (read-only display)
+        # Completed Date (read-only display), shown only on a completed item
+        if self.item.status == Status.COMPLETED:
+            self.completed_at_caption.grid()
+            self.completed_at_label.grid()
         if self.item.completed_at:
             # Format: show date and time
             completed_display = self.item.completed_at[:19].replace('T', ' ')
@@ -1714,9 +1768,34 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
 
         # PRI-M2.5/PRI-M2.6: one scorer, one label format, shared with the
         # row-click popup and with what the row will actually be stored as.
-        self.priority_label.configure(
-            text=priority_score_label(importance, urgency, size, value)
-        )
+        score_text = priority_score_label(importance, urgency, size, value)
+        self.priority_label.configure(text=score_text)
+        self.dates_priority_label.configure(text=f"Score: {score_text}")
+        self._sync_priority_slider()
+
+    def _on_priority_slider(self, position) -> None:
+        """Set Importance and Urgency to the level at the slider's stop."""
+        word = PRIORITY_SLIDER_LEVELS[int(round(position))]
+        self.importance_var.set(f"{word} ({PriorityFactors.IMPORTANCE[word]})")
+        self.urgency_var.set(f"{word} ({PriorityFactors.URGENCY[word]})")
+        self.update_priority_display()
+
+    def _sync_priority_slider(self) -> None:
+        """Put the slider on the higher of Importance and Urgency, and bold
+        that stop's word; with neither set, the slider rests at the left and
+        no word is bold."""
+        stops = []
+        for var, scale in ((self.importance_var, PriorityFactors.IMPORTANCE),
+                           (self.urgency_var, PriorityFactors.URGENCY)):
+            factor = self.extract_factor_value(var.get())
+            for index, word in enumerate(PRIORITY_SLIDER_LEVELS):
+                if scale[word] == factor:
+                    stops.append(index)
+        chosen = max(stops) if stops else None
+        self.priority_slider.set(chosen or 0)
+        for index, label in enumerate(self.priority_slider_labels):
+            label.configure(font=ctk.CTkFont(
+                size=11, weight="bold" if index == chosen else "normal"))
 
     def _refresh_put_off_display(self, item) -> None:
         """Show ``item``'s put-off count on the Action Plan block."""
