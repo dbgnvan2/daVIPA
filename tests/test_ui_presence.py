@@ -64,7 +64,7 @@ def test_item_editor_ui_elements_presence(mock_app, mock_db):
     assert hasattr(dialog, "action_plan_frame"), "Missing 'Action Plan' block"
     assert hasattr(dialog, "project_label"), "Missing Action Plan Project label"
     assert hasattr(dialog, "weekly_tactic_label"), "Missing Action Plan Wk Tactic label"
-    assert hasattr(dialog, "weekly_tactic_start_entry"), "Missing Action Plan Orig. Week entry"
+    assert hasattr(dialog, "orig_week_label"), "Missing Dates tab Orig. Week line"
     
     # Tabs
     assert hasattr(dialog, "tabview"), "Missing Tabview"

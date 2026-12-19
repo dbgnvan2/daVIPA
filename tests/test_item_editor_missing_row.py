@@ -53,7 +53,6 @@ def _stub(manager, item_id, item, texts):
         planned_minutes_value=None,
         depth_var=_entry(""),
         work_block_var=_entry(""),
-        weekly_tactic_start_var=_entry(""),
         week_action_id=None,
         pending_weekly_tactic_id=None,
         segment_description_id=None,
@@ -66,6 +65,7 @@ def _stub(manager, item_id, item, texts):
         NO_PROJECT_TEXT=ItemEditorDialog.NO_PROJECT_TEXT,
         project_label=SimpleNamespace(configure=lambda **kw: None),
         put_off_label=SimpleNamespace(configure=lambda **kw: None),
+        orig_week_label=SimpleNamespace(configure=lambda **kw: None),
         notes_frame=SimpleNamespace(winfo_children=lambda: []),
         error_label=SimpleNamespace(configure=lambda **kw: texts.append(kw.get("text"))),
         after=lambda *a, **k: None,
@@ -74,7 +74,7 @@ def _stub(manager, item_id, item, texts):
         load_notes=lambda: None,
     )
     for name in ("build_item_from_form", "apply_new_item_fields",
-                 "validate_item_for_save", "insert_new_item", "_warn",
+                 "validate_item_for_save", "insert_new_item",
                  "extract_factor_value", "_apply_project_link",
                  "refresh_project_display", "save_item", "save_item_if_needed",
                  # TPO-M3 — the builder pulls open pop-outs into the inline
@@ -83,7 +83,9 @@ def _stub(manager, item_id, item, texts):
                  # pop-outs is a case it has to handle.
                  "sync_text_popouts",
                  # POC-M3 — a successful save refreshes the Put off row.
-                 "_refresh_put_off_display"):
+                 "_refresh_put_off_display",
+                 # ... and the read-only Orig. Week line (2026-12-19).
+                 "_refresh_orig_week_display"):
         method = getattr(ItemEditorDialog, name)
         setattr(stub, name, (lambda m: lambda *a, **kw: m(stub, *a, **kw))(method))
     stub._canonical_weekly_tactic_title = lambda *a: a[0]

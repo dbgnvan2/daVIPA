@@ -54,7 +54,6 @@ def test_pl8_org_tab_has_no_weekly_widgets(root, mock_db):
     dialog = ItemEditorDialog(root, mock_db, item_id="test-item")
 
     assert dialog.weekly_tactic_label.master is dialog.action_plan_frame
-    assert dialog.weekly_tactic_start_entry.master is dialog.action_plan_frame
 
     org_descendants = []
 
@@ -65,7 +64,6 @@ def test_pl8_org_tab_has_no_weekly_widgets(root, mock_db):
 
     walk(dialog.tab_org)
     assert dialog.weekly_tactic_label not in org_descendants
-    assert dialog.weekly_tactic_start_entry not in org_descendants
     # Group and Category stay.
     assert dialog.group_combo in org_descendants
     assert dialog.category_combo in org_descendants
@@ -75,12 +73,11 @@ def test_pl8_org_tab_has_no_weekly_widgets(root, mock_db):
 
 
 def test_pl9_action_plan_block_holds_project_and_tactic(root, mock_db):
-    """Project, Wk Tactic and the original-week stamp sit together, top left."""
+    """Project and Wk Tactic sit together, top left."""
     dialog = ItemEditorDialog(root, mock_db, item_id="test-item")
 
     assert dialog.project_label.master is dialog.action_plan_frame
     assert dialog.weekly_tactic_label.master is dialog.action_plan_frame
-    assert dialog.weekly_tactic_start_entry.master is dialog.action_plan_frame
     # The block is in the left column, not in the tabbed right column.
     assert dialog.action_plan_frame.master is dialog.left_col
 

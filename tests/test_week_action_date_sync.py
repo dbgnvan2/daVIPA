@@ -83,7 +83,7 @@ def _editor_stub(manager, item, texts, start, due):
         importance_var=_entry(""), urgency_var=_entry(""), size_var=_entry(""),
         value_var=_entry(""), group_var=_entry(""), category_var=_entry(""),
         planned_minutes_value=None, depth_var=_entry(""),
-        work_block_var=_entry(""), weekly_tactic_start_var=_entry(""),
+        work_block_var=_entry(""),
         week_action_id=item.week_action_id, pending_weekly_tactic_id=None,
         segment_description_id=None, _follow_chosen_tactic=False,
         _project_choice_made=False, _selected_project_id=None,
@@ -100,7 +100,7 @@ def _editor_stub(manager, item, texts, start, due):
         title=lambda *a, **k: None, load_notes=lambda: None,
     )
     for name in ("build_item_from_form", "apply_new_item_fields",
-                 "validate_item_for_save", "insert_new_item", "_warn",
+                 "validate_item_for_save", "insert_new_item",
                  "extract_factor_value", "_apply_project_link",
                  "refresh_project_display", "save_item", "sync_text_popouts"):
         method = getattr(ItemEditorDialog, name)

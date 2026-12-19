@@ -29,9 +29,8 @@ from tests.test_editor_start_date_modal import (  # noqa: E402,F401
 )
 
 # (row, column) of each label in the Action Plan block.
-PLAN_LABELS = {(0, 0): "Orig. Week:",
-               (1, 0): "Depth:", (1, 2): "Work Block:",
-               (2, 0): "Project:", (3, 0): "Wk Tactic:"}
+PLAN_LABELS = {(0, 0): "Depth:", (0, 2): "Work Block:",
+               (1, 0): "Project:", (2, 0): "Wk Tactic:"}
 
 
 def _moved_item():
@@ -56,11 +55,10 @@ def test_pocm31_the_plan_panel_layout():
     try:
         assert _field_labels(dialog.action_plan_frame) == PLAN_LABELS
         # Each value sits just right of its label.
-        assert _cell(dialog.weekly_tactic_start_entry) == (0, 1)
-        assert _cell(dialog.plan_depth_combo) == (1, 1)
-        assert _cell(dialog.plan_work_block_combo) == (1, 3)
-        assert _cell(dialog.project_label) == (2, 1)
-        assert _cell(dialog.weekly_tactic_label) == (3, 1)
+        assert _cell(dialog.plan_depth_combo) == (0, 1)
+        assert _cell(dialog.plan_work_block_combo) == (0, 3)
+        assert _cell(dialog.project_label) == (1, 1)
+        assert _cell(dialog.weekly_tactic_label) == (2, 1)
     finally:
         dialog.destroy()
 
@@ -104,13 +102,13 @@ def test_pocm33_the_row_is_read_only():
         dialog.destroy()
 
 
-def test_put_off_sits_under_orig_due_on_the_dates_tab():
+def test_put_off_sits_under_orig_week_on_the_dates_tab():
     dialog, _ = _editor(_moved_item())
     try:
         assert dialog.put_off_label.master is dialog.tab_dates
         put_off_row, column = _cell(dialog.put_off_label)
         assert column == 1
-        assert put_off_row == _cell(dialog.original_due_date_label)[0] + 1
+        assert put_off_row == _cell(dialog.orig_week_label)[0] + 1
         caption = [child for child in dialog.tab_dates.winfo_children()
                    if isinstance(child, ctk.CTkLabel) and child.grid_info()
                    and _cell(child) == (put_off_row, 0)]
@@ -148,3 +146,20 @@ def test_pocm32_save_refreshes_the_row(tmp_path):
             dialog.destroy()
     finally:
         vps.close()
+
+
+def test_orig_week_is_a_read_only_dates_line():
+    """Orig. Week sits between Orig Due and Put off, as a label showing the
+    stamp; nothing in the editor can type into it (2026-12-19)."""
+    item = _moved_item()
+    item.weekly_tactic_start_date = "2026-12-14"
+    dialog, _ = _editor(item)
+    try:
+        assert isinstance(dialog.orig_week_label, ctk.CTkLabel)
+        assert dialog.orig_week_label.master is dialog.tab_dates
+        assert dialog.orig_week_label.cget("text") == "2026-12-14"
+        row = _cell(dialog.orig_week_label)[0]
+        assert row == _cell(dialog.original_due_date_label)[0] + 1
+        assert not hasattr(dialog, "weekly_tactic_start_entry")
+    finally:
+        dialog.destroy()

@@ -57,7 +57,6 @@ def _fill(dialog, board_id=None, tactic_id=None):
     dialog.group_var.set("Group A")
     dialog.category_var.set("Category B")
     dialog.planned_minutes_value = 45
-    dialog.weekly_tactic_start_var.set("2026-01-05")
     if tactic_id:
         dialog.pending_weekly_tactic_id = tactic_id
     if board_id:
@@ -88,7 +87,6 @@ def test_bp3_both_insert_paths_store_the_same_row(tmp_path, root):
         # And the row is the form, not a subset of it.
         assert saved["title"] == "Fully populated task"
         assert saved["planned_minutes"] == 45
-        assert saved["weekly_tactic_start_date"] == "2026-01-05"
         assert saved["is_meeting"] == 1
         assert saved["annual_plan_element_id"] == ape_id
     finally:

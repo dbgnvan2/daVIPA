@@ -46,6 +46,10 @@ def _project_stub(manager, item_id=None, loaded_project_id=None, extra=0):
     stub.put_off_label = SimpleNamespace(configure=lambda **kw: None)
     stub._refresh_put_off_display = (
         lambda item: ItemEditorDialog._refresh_put_off_display(stub, item))
+    # ... and the read-only Orig. Week line (2026-12-19).
+    stub.orig_week_label = SimpleNamespace(configure=lambda **kw: None)
+    stub._refresh_orig_week_display = (
+        lambda item: ItemEditorDialog._refresh_orig_week_display(stub, item))
     return stub, texts
 
 
@@ -87,7 +91,6 @@ def _save_stub(manager, monkeypatch, item=None, project_choice=..., texts=None):
     stub.planned_minutes_value = None
     stub.depth_var = entry("")
     stub.work_block_var = entry("")
-    stub.weekly_tactic_start_var = entry("")
     stub.week_action_id = None
     stub.pending_weekly_tactic_id = None
     stub.segment_description_id = None
@@ -114,7 +117,7 @@ def _bind_form_builder(stub):
     every save raise inside the try block and report a validation failure.
     """
     for name in ("build_item_from_form", "apply_new_item_fields",
-                 "validate_item_for_save", "insert_new_item", "_warn",
+                 "validate_item_for_save", "insert_new_item",
                  "sync_text_popouts"):
         setattr(stub, name, _bound(stub, name))
     return stub
@@ -673,16 +676,19 @@ def test_pl12_3_a_copy_of_a_multi_linked_item_lands_on_one_board(tmp_path):
 # ------------------------------------------------------------------- PL9
 
 
-def test_pl9_1_orig_week_still_saves_from_the_action_plan_block(tmp_path, monkeypatch):
-    """WT-M6.A.3 — the stamp still round-trips now that the field has moved."""
+def test_orig_week_survives_an_editor_save(tmp_path, monkeypatch):
+    """Orig. Week is read-only since 2026-12-19: a save keeps the stamp the
+    row holds rather than clearing it."""
     vps = make_vps(tmp_path)
     try:
         manager = vps.db_manager
         seed_ape(vps)
         item = make_daily_item(vps, "Task")
+        stored = manager.get_action_item(item.id)
+        stored.weekly_tactic_start_date = "2026-02-16"
+        manager.update_action_item(stored)
 
         stub = _save_stub(manager, monkeypatch, item=manager.get_action_item(item.id))
-        stub.weekly_tactic_start_var = SimpleNamespace(get=lambda: "2026-02-16")
         assert ItemEditorDialog.save_item(stub) is True
 
         assert manager.get_action_item(item.id).weekly_tactic_start_date == "2026-02-16"
