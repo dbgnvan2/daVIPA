@@ -22,7 +22,12 @@ import pytest  # noqa: E402
 import customtkinter as ctk  # noqa: E402
 
 from src.getmoredone.models import ActionItem  # noqa: E402
-from src.getmoredone.screens.item_editor import put_off_text  # noqa: E402
+from src.getmoredone.color_contrast import pick_text_color  # noqa: E402
+from src.getmoredone.screens.item_editor import (  # noqa: E402
+    put_off_level,
+    put_off_text,
+)
+from src.getmoredone.theme import status_text_color  # noqa: E402
 from tests.test_editor_start_date_modal import (  # noqa: E402,F401
     _editor,
     _editor_is_never_mapped,
@@ -161,5 +166,69 @@ def test_orig_week_is_a_read_only_dates_line():
         row = _cell(dialog.orig_week_label)[0]
         assert row == _cell(dialog.original_due_date_label)[0] + 1
         assert not hasattr(dialog, "weekly_tactic_start_entry")
+    finally:
+        dialog.destroy()
+
+
+# ------------------------------------------ POC-M3.4 — shading by count
+
+
+@pytest.mark.parametrize("times, level", [
+    (0, None), (2, None), (3, "warning"), (4, "warning"), (5, "danger"), (9, "danger"),
+])
+def test_pocm34_the_level_for_each_count(times, level):
+    assert put_off_level(times) == level
+
+
+def _shade(dialog):
+    label = dialog.put_off_label
+    return label.cget("fg_color"), label.cget("text_color"), label.cget("text")
+
+
+@pytest.mark.parametrize("times, level", [(2, None), (3, "warning"), (5, "danger")])
+def test_pocm34_the_line_is_shaded_by_level(times, level):
+    item = _moved_item()
+    item.put_off_count = times
+    dialog, _ = _editor(item)
+    try:
+        dialog.app_settings.put_off_warning_times = 3
+        dialog.app_settings.put_off_danger_times = 5
+        dialog._refresh_put_off_display(item)
+        fill, text_color, text = _shade(dialog)
+        assert text == put_off_text(times, item.put_off_days)
+        if level is None:
+            assert fill == "transparent"
+        else:
+            assert fill == status_text_color(level)
+            assert text_color == pick_text_color(fill)
+    finally:
+        dialog.destroy()
+
+
+def test_pocm34_the_limits_come_from_settings():
+    item = _moved_item()
+    item.put_off_count = 2
+    dialog, _ = _editor(item)
+    try:
+        dialog.app_settings.put_off_warning_times = 2
+        dialog.app_settings.put_off_danger_times = 4
+        dialog._refresh_put_off_display(item)
+        assert _shade(dialog)[0] == status_text_color("warning")
+    finally:
+        dialog.destroy()
+
+
+def test_pocm34_a_count_that_falls_clears_the_shade():
+    """Reloading the same editor for a lower count must not keep the fill."""
+    item = _moved_item()
+    item.put_off_count = 5
+    dialog, _ = _editor(item)
+    try:
+        dialog.app_settings.put_off_warning_times = 3
+        dialog.app_settings.put_off_danger_times = 5
+        dialog._refresh_put_off_display(item)
+        item.put_off_count = 1
+        dialog._refresh_put_off_display(item)
+        assert _shade(dialog)[0] == "transparent"
     finally:
         dialog.destroy()
