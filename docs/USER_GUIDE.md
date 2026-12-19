@@ -1321,7 +1321,8 @@ Action Plan (top left):
 - **Put off** — What: How many times the Start Date has been changed, and how many
   calendar days it now sits from the first Start Date — for example `3 times, 14 days`,
   or `Never`. Read-only. Every Start Date change you make counts, from any screen:
-  inline edit, Push, drag-and-drop, the editor's Save, and bulk edit. Moving it earlier
+  inline edit, Push, drag-and-drop, the editor's Save, bulk edit, and
+  choosing a week with **Set Wk Tactic** (which moves the date into that week). Moving it earlier
   counts too, and makes the days smaller (they can go below zero). Not counted: giving
   an undated item its first date, clearing the date, a Weekly Tactic that stays in the
   same week, and moves the app makes itself (re-filing on completion, a Google Calendar

@@ -65,6 +65,9 @@ changes without saying so.
 6. A duplicated item, and the next occurrence of a recurring item, start at 0
    with their own first Start Date.
 7. Both numbers are read-only in the UI.
+8. Choosing a week in **Set Wk Tactic** moves the date for the user, and
+   counts. A save that only snaps a week item back to its week boundary,
+   without the caller asking for a new date, does not.
 
 ### Open decisions (the user's call)
 
