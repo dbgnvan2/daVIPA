@@ -49,6 +49,15 @@ from .item_list_columns import (
 if TYPE_CHECKING:
     from ..app import GetMoreDoneApp
 
+#: How long the completion confetti falls, and the time between its frames.
+CONFETTI_SECONDS = 3.0
+CONFETTI_FRAME_MS = 35
+
+
+def confetti_frames() -> int:
+    """Frames in one confetti run: ``CONFETTI_SECONDS`` at ``CONFETTI_FRAME_MS``."""
+    return round(CONFETTI_SECONDS * 1000 / CONFETTI_FRAME_MS)
+
 
 class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
     """Screen showing today's items (start <= today), including completed items."""
@@ -695,6 +704,7 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
         # collision, and the five sibling screens report unconditionally.
         notify_weekly_tactic_changes(self.db_manager, self)
         if completed:
+            self.app.completions_this_run += 1
             self.refresh()
             self._maybe_show_completion_confetti()
 
@@ -708,18 +718,17 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
         return self._completion_badge_image
 
     def _maybe_show_completion_confetti(self):
-        """Confetti on every Nth item completed today (N from Settings).
+        """Confetti on every Nth tick on Today since launch (N from Settings).
 
-        Counted from the items completed today rather than a counter on this
-        screen: Today is rebuilt each time it is shown, so a counter went back
-        to 0 on every visit and "every 3" rarely came round (2026-12-19).
+        The count is ``app.completions_this_run``. Not a counter on this screen,
+        which is rebuilt each time Today is shown, and not the number of items
+        completed today, which drops when one is reopened -- each of those let
+        "every 3" go round without a celebration (2026-12-19).
         """
         threshold = int(getattr(self.settings, "completion_confetti_threshold", 0) or 0)
         if threshold <= 0:
             return
-        done_today = sum(
-            1 for item in self.get_todays_items() if item.status == "completed")
-        if done_today == 0 or done_today % threshold != 0:
+        if self.app.completions_this_run % threshold != 0:
             return
         self._show_confetti_overlay()
 
@@ -740,17 +749,20 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
         width = max(1, self.winfo_width())
         height = max(1, self.winfo_height())
         colors = celebration_colors()
+        frames = confetti_frames()
         pieces = []
-        for _ in range(36):
+        # Pieces start up to a screen above the top and fall 1.3-2 screens over
+        # the whole run, so confetti keeps arriving until the end.
+        for _ in range(60):
             x = random.randint(0, width)
-            y = random.randint(-height // 3, 0)
+            y = random.randint(-height, 0)
             size = random.randint(6, 12)
             color = random.choice(colors)
             shape = overlay.create_rectangle(x, y, x + size, y + size, fill=color, outline="")
             pieces.append({
                 "id": shape,
                 "dx": random.uniform(-2.2, 2.2),
-                "dy": random.uniform(3.0, 6.0),
+                "dy": random.uniform(1.3, 2.0) * height / frames,
             })
 
         self._animate_confetti(overlay, pieces, 0, height)
@@ -758,7 +770,7 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
     def _animate_confetti(self, overlay, pieces, step: int, max_height: int):
         if self._confetti_overlay is not overlay:
             return
-        if step > 45:
+        if step >= confetti_frames():
             overlay.destroy()
             if self._confetti_overlay is overlay:
                 self._confetti_overlay = None
@@ -766,7 +778,8 @@ class TodayScreen(StatusNoticeMixin, ctk.CTkFrame):
 
         for piece in pieces:
             overlay.move(piece["id"], piece["dx"], piece["dy"])
-        self.after(35, lambda: self._animate_confetti(overlay, pieces, step + 1, max_height))
+        self.after(CONFETTI_FRAME_MS,
+                   lambda: self._animate_confetti(overlay, pieces, step + 1, max_height))
 
     def start_timer(self, item_id: str):
         """Start timer for an action item."""

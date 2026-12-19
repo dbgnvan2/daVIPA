@@ -128,6 +128,10 @@ class GetMoreDoneApp(ctk.CTk):
         # Current screen
         self.current_screen = None
 
+        # Ticks on Today since launch, for "Confetti Every N Completions". On
+        # the app, not the screen: Today is rebuilt every time it is shown.
+        self.completions_this_run = 0
+
         # Show default screen
         self.show_upcoming()
 
