@@ -88,7 +88,8 @@ def test_pl9_action_plan_block_holds_project_and_tactic(root, mock_db):
         child.cget("text") for child in dialog.action_plan_frame.winfo_children()
         if isinstance(child, ctk.CTkLabel)
     ]
-    assert "Action Plan" in labels
+    # The heading was removed on 2026-12-19.
+    assert "Action Plan" not in labels
     assert "Project:" in labels
     assert "Wk Tactic:" in labels
 

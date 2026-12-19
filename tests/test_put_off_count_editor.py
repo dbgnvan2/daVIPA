@@ -1,7 +1,7 @@
 """The Item Editor shows the put-off count.
 
-Purpose: POC-M3 -- a read-only Put off row at the foot of the Action Plan
-         block, and no other row of that block moved or lost.
+Purpose: POC-M3 -- a read-only Put off cell in the Action Plan block, first
+         row left (layout of 2026-12-19), and no other cell moved or lost.
 Spec:    docs/spec_2026-12-18_put_off_count.md
 Tests:   this file
 
@@ -28,8 +28,10 @@ from tests.test_editor_start_date_modal import (  # noqa: E402,F401
     _editor_is_never_mapped,
 )
 
-PLAN_ROWS = {1: "Project:", 2: "Wk Tactic:", 3: "Orig. Week:", 4: "Depth:",
-             5: "Work Block:", 6: "Put off:"}
+# (row, column) of each label in the Action Plan block.
+PLAN_LABELS = {(0, 0): "Put off:", (0, 2): "Orig. Week:",
+               (1, 0): "Depth:", (1, 2): "Work Block:",
+               (2, 0): "Project:", (3, 0): "Wk Tactic:"}
 
 
 def _moved_item():
@@ -38,23 +40,29 @@ def _moved_item():
                       first_start_date="2026-12-17")
 
 
-def _column_zero_labels(frame):
-    found = {}
-    for child in frame.winfo_children():
-        info = child.grid_info()
-        if isinstance(child, ctk.CTkLabel) and info and int(info["column"]) == 0:
-            found[int(info["row"])] = child.cget("text")
-    return found
+def _cell(widget):
+    info = widget.grid_info()
+    return int(info["row"]), int(info["column"])
 
 
-def test_pocm31_the_plan_panel_gains_a_row_and_loses_none():
+def _field_labels(frame):
+    return {_cell(child): child.cget("text") for child in frame.winfo_children()
+            if isinstance(child, ctk.CTkLabel) and child.grid_info()
+            and _cell(child)[1] in (0, 2)}
+
+
+def test_pocm31_the_plan_panel_layout():
     dialog, _ = _editor(_moved_item())
     try:
         frame = dialog.put_off_label.master
-        labels = _column_zero_labels(frame)
-        assert {row: labels.get(row) for row in PLAN_ROWS} == PLAN_ROWS
-        assert max(labels) == 6, "Put off must be the last row"
-        assert int(dialog.put_off_label.grid_info()["row"]) == 6
+        assert _field_labels(frame) == PLAN_LABELS
+        # Each value sits just right of its label.
+        assert _cell(dialog.put_off_label) == (0, 1)
+        assert _cell(dialog.weekly_tactic_start_entry) == (0, 3)
+        assert _cell(dialog.depth_label) == (1, 1)
+        assert _cell(dialog.work_block_label) == (1, 3)
+        assert _cell(dialog.project_label) == (2, 1)
+        assert _cell(dialog.weekly_tactic_label) == (3, 1)
     finally:
         dialog.destroy()
 
@@ -91,9 +99,9 @@ def test_pocm33_the_row_is_read_only():
     try:
         frame = dialog.put_off_label.master
         assert isinstance(dialog.put_off_label, ctk.CTkLabel)
-        on_row = [child for child in frame.winfo_children()
-                  if child.grid_info() and int(child.grid_info()["row"]) == 6]
-        assert not [child for child in on_row if isinstance(child, ctk.CTkEntry)]
+        in_cell = [child for child in frame.winfo_children()
+                   if child.grid_info() and _cell(child) == (0, 1)]
+        assert not [child for child in in_cell if isinstance(child, ctk.CTkEntry)]
     finally:
         dialog.destroy()
 
