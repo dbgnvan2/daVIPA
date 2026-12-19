@@ -151,3 +151,44 @@ def test_a_completed_row_shows_the_badge_picture(env):
 
     walk(screen)
     assert len(pictures) == 1, "the completed row shows no badge picture"
+
+
+# ------------------------------------- over the screen, not a blank one ----
+
+
+def test_each_platform_gets_its_own_see_through_settings():
+    from src.getmoredone.theme import overlay_transparency
+    mac = overlay_transparency("darwin")
+    assert (mac.attribute, mac.value, mac.background) == (
+        "-transparent", True, "systemTransparent")
+    win = overlay_transparency("win32")
+    assert win.attribute == "-transparentcolor" and win.value == win.background
+    assert overlay_transparency("linux") is None
+
+
+def test_confetti_falls_in_a_see_through_window_over_today(env, monkeypatch):
+    """The run is a borderless, see-through window, so the list stays in view."""
+    import tkinter as tk
+    from src.getmoredone.theme import OverlayTransparency
+    root, db, _ = env
+    monkeypatch.setattr(today_mod, "overlay_transparency", lambda: OverlayTransparency(
+        "-topmost", True, "#010203"))   # an attribute every platform accepts
+    screen = _screen(root, db)
+    screen._show_confetti_overlay()
+
+    overlay = screen._confetti_overlay
+    assert isinstance(overlay, tk.Toplevel), "drawn on a layer inside the screen"
+    assert overlay.overrideredirect(), "the overlay has a title bar"
+    assert screen._confetti_canvas.master is overlay
+    assert screen._confetti_canvas.cget("bg") == "#010203"
+    assert len(screen._confetti_canvas.find_all()) == 60
+
+
+def test_without_see_through_windows_it_falls_back_to_a_canvas(env, monkeypatch):
+    import tkinter as tk
+    root, db, _ = env
+    monkeypatch.setattr(today_mod, "overlay_transparency", lambda: None)
+    screen = _screen(root, db)
+    screen._show_confetti_overlay()
+    assert isinstance(screen._confetti_overlay, tk.Canvas)
+    assert screen._confetti_overlay.master is screen
