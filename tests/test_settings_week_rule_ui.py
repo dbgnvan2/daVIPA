@@ -28,7 +28,9 @@ def _save_stub(settings, rule_label):
         first_week_of_year_var=SimpleNamespace(get=lambda: rule_label),
         drag_schedule_text_color_var=SimpleNamespace(get=lambda: "#FFFFFF"),
         drag_schedule_box_height_var=SimpleNamespace(get=lambda: "86"),
-        _parse_positive_int=lambda *a, **k: 86,
+        put_off_warning_times_var=SimpleNamespace(get=lambda: "3"),
+        put_off_danger_times_var=SimpleNamespace(get=lambda: "5"),
+        _parse_positive_int=lambda value, default: int(value),
     )
 
 
