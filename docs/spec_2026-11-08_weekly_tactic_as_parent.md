@@ -421,9 +421,9 @@ WTP there now is an adjacent issue found while building WTP-M6.4.
 
 | ID | Status | Proof |
 |---|---|---|
-| WTP-M4.1 | done | `screens/item_editor.py`, the `parent_of`-driven parent frame · `test_wtpm41_editor_shows_tactic_as_parent` |
-| WTP-M4.2 | done | same · `test_wtpm42_editor_shows_nearer_parent` |
-| WTP-M4.3 | done | `self.view_parent_button` bound to `view_parent_item` · `test_wtpm43_view_parent_button_opens_the_parent` |
+| WTP-M4.1 | withdrawn 2026-12-19 | the editor's Parent line was removed; Show Related shows the same parent (WTP-M4.5) · `test_wtpm41_editor_shows_tactic_as_parent` still guards `parent_of` |
+| WTP-M4.2 | withdrawn 2026-12-19 | same · `test_wtpm42_editor_shows_nearer_parent` still guards `parent_of` |
+| WTP-M4.3 | withdrawn 2026-12-19 | View Parent and `view_parent_item` removed; Show Related's Edit opens the parent |
 | WTP-M4.4 | done | the Organise tab untouched · existing `tests/test_item_editor_weekly_tactic_ui.py::test_wt_m6a2_org_tab_shows_current_tactic_or_none` |
 | WTP-M4.5 | done | `screens/item_editor_dialogs.py` `ShowRelatedDialog.refresh` · `test_wtpm45_hierarchy_dialog_shows_the_tactic_as_parent`. This test found a **second reader of parenthood** in the same method: the "no related items" branch still asked about `current_item.parent_id`, so a week-filed item with no children of its own rendered "No related items found" directly beneath the `PARENT ITEM` section just drawn for it. Both readers now go through `parent_of`. |
 | WTP-M4.6 | done | same method · `test_wtpm46_hierarchy_dialog_lists_tactic_children` |

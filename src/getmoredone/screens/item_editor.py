@@ -1863,13 +1863,6 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
                 pass  # Ignore callback errors during close
         self.destroy()
 
-    def view_parent_item(self, parent_id: str):
-        """Open the parent item in a new editor dialog."""
-        callback = self.on_close_callback  # Save callback before destroying
-        self.destroy()
-        ItemEditorDialog(self.master, self.db_manager, parent_id,
-                         vps_manager=self.vps_manager, on_close_callback=callback)
-
     def create_sub_item(self):
         """Create one child task for each line in the Next Action field."""
         if not self.item_id:
