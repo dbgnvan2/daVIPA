@@ -48,7 +48,7 @@ class ItemEditorContactsMixin:
         current_value = self.value_var.get()
         current_group = self.group_var.get()
         current_category = self.category_var.get()
-        current_planned = self.planned_minutes_entry.get()
+        current_planned = self.planned_minutes_value
 
         # Get new who-specific defaults
         who = self.who_var.get()
@@ -110,11 +110,10 @@ class ItemEditorContactsMixin:
             if category:
                 self.category_var.set(category)
 
-        if not current_planned:
+        if current_planned is None:
             planned_minutes = get_default("planned_minutes")
             if planned_minutes is not None:
-                self.planned_minutes_entry.delete(0, "end")
-                self.planned_minutes_entry.insert(0, str(planned_minutes))
+                self.planned_minutes_value = planned_minutes
 
         # Apply date offsets if dates are empty
         if not self.start_date_entry.get():

@@ -31,7 +31,7 @@ rg --sort path --no-config -n -H -i '#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|"(darkg
 - Named colors (match count): **633**
 - Tuple colors / appearance tuples (match count): **3**
 - CustomTkinter theme API usage (`set_default_color_theme`/`set_appearance_mode`) line count: **2**
-- Widget explicit overrides (line count): **505**
+- Widget explicit overrides (line count): **504**
 
 Lines returned per scan. `scan_all` refuses an empty scan, so
 this table is not the blindness check -- it is here to localise
@@ -46,7 +46,7 @@ and theme_files line counts.
 | `theme_api` | 2 |
 | `theme_files` | 1292 |
 | `tuples` | 3 |
-| `widget` | 505 |
+| `widget` | 504 |
 
 Widget override property breakdown:
 
@@ -54,7 +54,7 @@ Widget override property breakdown:
 |---|---:|
 | `border_color` | 21 |
 | `corner_radius` | 60 |
-| `fg_color` | 245 |
+| `fg_color` | 244 |
 | `hover_color` | 1 |
 | `text_color` | 184 |
 

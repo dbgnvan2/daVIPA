@@ -315,12 +315,23 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         self.weekly_tactic_start_entry.grid(
             row=0, column=3, sticky="w", padx=(0, 10), pady=(8, 2))
 
-        # Depth and Work Block — read-only echoes of the Priority tab, so the
-        # whole scheduling picture is visible without opening a tab.
+        # Depth and Work Block — editable here and on the Priority tab. Both
+        # pick lists hold the same StringVar, so a choice in either shows in
+        # the other and the save path reads one value (2026-12-19).
+        # Tests: tests/test_depth_work_block.py
+        self.depth_var = ctk.StringVar()
+        self.work_block_var = ctk.StringVar()
         plan_label("Depth:", 1, 0)
-        self.depth_label = plan_value("(none)", 1, 1)
+        self.plan_depth_combo = ctk.CTkComboBox(
+            plan_frame, values=SchedulingOptions.DEPTH, variable=self.depth_var,
+            width=120, **combo_box_style())
+        self.plan_depth_combo.grid(row=1, column=1, sticky="w", padx=(0, 10), pady=2)
         plan_label("Work Block:", 1, 2)
-        self.work_block_label = plan_value("(none)", 1, 3)
+        self.plan_work_block_combo = ctk.CTkComboBox(
+            plan_frame, values=self.WORK_BLOCK_CHOICES,
+            variable=self.work_block_var, width=120, **combo_box_style())
+        self.plan_work_block_combo.grid(
+            row=1, column=3, sticky="w", padx=(0, 10), pady=2)
 
         plan_label("Project:", 2, 0)
         self.project_label = plan_value(self.NO_PROJECT_TEXT, 2, 1, columnspan=3)
@@ -352,18 +363,8 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         self.create_text_split_handle(left_col, row_l)
         row_l += 1
 
-        self.create_text_field_header(left_col, row_l, "next_action")
-        row_l += 1
-        self.next_action_text = ctk.CTkTextbox(left_col, height=MIN_TEXT_HEIGHT,
-                                               wrap="word")
-        self.next_action_text.grid(row=row_l, column=0, columnspan=2,
-                                   sticky="nsew", padx=10, pady=(0, 10))
-        self.register_text_row("next_action", row_l)
-        row_l += 1
-
-        self.apply_text_split()
-
-        # RP-4.1 — Deliverable: the crisp "done = ..." for this item. A single
+        # RP-4.1 — Deliverable: the crisp "done = ..." for this item, just
+        # above Next Action since 2026-12-19. A single
         # line on purpose; the moment it needs a paragraph it has stopped being
         # a checkable artifact.
         # Spec:  docs/spec_2026-08-23_dopamine_reward_protocol.md#41-deliverable-field-on-the-item-step-1--scope
@@ -377,16 +378,26 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             placeholder_text="What does 'done' look like? A checkable artifact, not time spent.",
         )
         self.deliverable_entry.grid(
-            row=row_l, column=0, columnspan=2, sticky="ew", padx=10, pady=(0, 10))
+            row=row_l, column=0, columnspan=2, sticky="ew", padx=10, pady=(0, 4))
         row_l += 1
 
-        # Planned Minutes
-        planned_frame = ctk.CTkFrame(left_col, fg_color="transparent")
-        planned_frame.grid(row=row_l, column=0, columnspan=2, sticky="w", pady=5)
-        ctk.CTkLabel(planned_frame, text="Planned Minutes:").pack(side="left", padx=10)
-        self.planned_minutes_entry = ctk.CTkEntry(planned_frame, width=80)
-        self.planned_minutes_entry.pack(side="left")
+        self.create_text_field_header(left_col, row_l, "next_action")
         row_l += 1
+        self.next_action_text = ctk.CTkTextbox(left_col, height=MIN_TEXT_HEIGHT,
+                                               wrap="word")
+        self.next_action_text.grid(row=row_l, column=0, columnspan=2,
+                                   sticky="nsew", padx=10, pady=(0, 10))
+        self.register_text_row("next_action", row_l)
+        row_l += 1
+
+        self.apply_text_split()
+
+        # Planned Minutes has no box in the editor since 2026-12-19. The value
+        # is still the item's: the Timer sets it and Today, Stats and the
+        # calendar export read it. The editor carries it through a save
+        # unchanged, and a new item takes it from Defaults.
+        # Tests: tests/test_item_editor_new_item_builder.py
+        self.planned_minutes_value = None
 
         # === RIGHT COLUMN CONTENT ===
         # Tabview
@@ -573,22 +584,16 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
 
         # Depth — how much focus this task needs.
         ctk.CTkLabel(tab, text="Depth:").grid(row=r, column=0, sticky="w", padx=10, pady=5)
-        self.depth_var = ctk.StringVar()
         self.depth_combo = ctk.CTkComboBox(
             tab, values=SchedulingOptions.DEPTH, variable=self.depth_var,
-            command=lambda _: self._refresh_scheduling_display(),
             **combo_box_style())
         self.depth_combo.grid(row=r, column=1, sticky="ew", padx=5, pady=5)
         r += 1
 
         # Work Block — the time-box to schedule on the calendar.
         ctk.CTkLabel(tab, text="Work Block:").grid(row=r, column=0, sticky="w", padx=10, pady=5)
-        self.work_block_var = ctk.StringVar()
         self.work_block_combo = ctk.CTkComboBox(
-            tab,
-            values=[SchedulingOptions.format_work_block(m) for m in SchedulingOptions.WORK_BLOCK_MINUTES],
-            variable=self.work_block_var,
-            command=lambda _: self._refresh_scheduling_display(),
+            tab, values=self.WORK_BLOCK_CHOICES, variable=self.work_block_var,
             **combo_box_style())
         self.work_block_combo.grid(row=r, column=1, sticky="ew", padx=5, pady=5)
         r += 1
@@ -629,6 +634,8 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
 
     NO_TACTIC_TEXT = "(none)"
     NO_PROJECT_TEXT = "(none)"
+    WORK_BLOCK_CHOICES = [SchedulingOptions.format_work_block(m)
+                          for m in SchedulingOptions.WORK_BLOCK_MINUTES]
 
     def refresh_weekly_tactic_display(self):
         """Show the linked Weekly Tactic's title, or an explicit "(none)".
@@ -1034,16 +1041,13 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         if self.item.category:
             self.category_var.set(self.item.category)
 
-        if self.item.planned_minutes is not None:
-            self.planned_minutes_entry.insert(
-                0, str(self.item.planned_minutes))
+        self.planned_minutes_value = self.item.planned_minutes
 
-        # Depth and Work Block (Priority tab + Action Plan echo)
+        # Depth and Work Block (one variable each, two pick lists)
         if self.item.depth:
             self.depth_var.set(self.item.depth)
         if self.item.work_block is not None:
             self.work_block_var.set(SchedulingOptions.format_work_block(self.item.work_block))
-        self._refresh_scheduling_display()
 
         # WT-M6.A — the Weekly Tactic display and its original-week stamp.
         if self.item.weekly_tactic_start_date:
@@ -1353,8 +1357,7 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
 
         planned_minutes = get_default("planned_minutes")
         if planned_minutes is not None:
-            self.planned_minutes_entry.delete(0, "end")
-            self.planned_minutes_entry.insert(0, str(planned_minutes))
+            self.planned_minutes_value = planned_minutes
 
         # Apply date offsets if set
         start_offset = get_default("start_offset_days")
@@ -1534,7 +1537,6 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             "description": self.description_text.get("1.0", "end").strip(),
             "next_action": self.next_action_text.get("1.0", "end").strip(),
             "deliverable": self.deliverable_entry.get().strip(),
-            "planned_minutes": self.planned_minutes_entry.get().strip(),
         }
 
     def _on_timer_closed(self):
@@ -1595,10 +1597,9 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
                 self.deliverable_entry.delete(0, "end")
                 if fresh.deliverable:
                     self.deliverable_entry.insert(0, fresh.deliverable)
-            if current["planned_minutes"] == snap.get("planned_minutes"):
-                self.planned_minutes_entry.delete(0, "end")
-                if fresh.planned_minutes is not None:
-                    self.planned_minutes_entry.insert(0, str(fresh.planned_minutes))
+            # Planned minutes has no box here, so nothing in the editor can
+            # have changed it: the timer's value always wins.
+            self.planned_minutes_value = fresh.planned_minutes
         except (tk.TclError, AttributeError):
             pass  # widgets may be gone if the window is closing
 
@@ -1717,15 +1718,6 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         else:
             self.put_off_label.configure(
                 text=put_off_text(item.put_off_count, item.put_off_days))
-
-    def _refresh_scheduling_display(self):
-        """Mirror the Priority tab's Depth/Work Block onto the Action Plan block."""
-        depth = self.depth_var.get().strip()
-        self.depth_label.configure(text=depth or "(none)")
-
-        work_block = SchedulingOptions.parse_work_block(self.work_block_var.get())
-        self.work_block_label.configure(
-            text=SchedulingOptions.format_work_block(work_block) or "(none)")
 
     def _start_sash_drag(self, event):
         """Begin dragging the sash between the left and right columns."""

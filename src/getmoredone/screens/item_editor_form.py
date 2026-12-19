@@ -73,9 +73,8 @@ class ItemEditorFormMixin:
         item.group = self.group_var.get().strip() or None
         item.category = self.category_var.get().strip() or None
 
-        # Planned minutes
-        planned_text = self.planned_minutes_entry.get().strip()
-        item.planned_minutes = int(planned_text) if planned_text else None
+        # Planned minutes: not editable here; carried through unchanged.
+        item.planned_minutes = self.planned_minutes_value
 
         # Depth and Work Block (Priority tab)
         item.depth = self.depth_var.get().strip() or None

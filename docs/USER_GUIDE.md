@@ -1301,7 +1301,10 @@ Main fields:
   report for 25 min"*. Why: It is what the Timer's reward protocol is contingent on. If
   you leave it blank here, the Timer asks for one when you start a session on an item
   that belongs to a Project — so it is only ever optional, never skipped where it counts.
-- **Planned Minutes** — What: Time estimate. Why: Better scheduling and stats.
+  It sits just above Next Action.
+- **Planned Minutes** is not shown in the editor. The item keeps its value: the Timer
+  sets it, a new item takes it from Defaults, and Today and Stats show it.
+
 Action Plan (top left): Put off and Orig. Week side by side on the first row, Depth
 and Work Block on the second, then Project, then Wk Tactic.
 - **Put off** — What: How many times the Start Date has been changed, and how many
@@ -1319,10 +1322,11 @@ and Work Block on the second, then Project, then Wk Tactic.
   that goes back that far can be lower than the real one.
 - **Orig. Week** — What: The week the item was originally meant to start. Why: A task pushed
   out repeatedly still shows where it began.
-- **Depth** — What: How much focus this task needs — Deep, Medium, or Shallow. Why: Set
-  on the Priority tab; echoed here so the whole scheduling picture is visible at once.
+- **Depth** — What: How much focus this task needs — Deep, Medium, or Shallow. Pick it
+  here or on the Priority tab; both show the same value. Why: The whole scheduling
+  picture is visible at once.
 - **Work Block** — What: The time-box to schedule on the calendar (90, 60, or 30 minutes).
-  Why: A ready duration for the calendar button.
+  Pick it here or on the Priority tab. Why: A ready duration for the calendar button.
 - **Project** — What: The Project Board this item is filed under. Why: See at a glance where
   the item sits in your plan, without opening a tab. Set it with **Set Project**.
 - **Wk Tactic** — What: The Weekly Tactic the item is filed under. Why: Same, for the week.
