@@ -403,3 +403,27 @@ def test_pocm210_a_duplicate_starts_at_zero(db):
 def test_pocm211_days_is_derived_from_the_two_dates(start, first, days):
     item = ActionItem(who="me", title="t", start_date=start, first_start_date=first)
     assert item.put_off_days == days
+
+
+def test_pocm24_a_save_that_only_snaps_a_week_item_counts_nothing(tmp_path):
+    """A week item left mid-week (a changed first day of week, or a startup
+    snap that collided) is snapped by any later save. That snap is the app's
+    doing, not a put-off: only a date the caller asked for counts."""
+    vps = make_vps(tmp_path)
+    try:
+        manager = vps.db_manager
+        ape_id = seed_ape(vps)
+        tactic = make_week_item(vps, ape_id, start="2026-02-23", due="2026-03-01")
+        manager.db.conn.execute(
+            "UPDATE action_items SET start_date = '2026-02-25' WHERE id = ?",
+            (tactic.id,))
+        manager.db.conn.commit()
+
+        renamed = manager.get_action_item(tactic.id)
+        renamed.title = "Renamed week"
+        manager.update_action_item(renamed)
+
+        assert manager.get_action_item(tactic.id).start_date == "2026-02-23"
+        assert _read(manager, tactic.id)[0] == 0
+    finally:
+        vps.close()
