@@ -545,6 +545,49 @@ class SettingsScreen(
         if swatch is not None:
             swatch.configure(fg_color=self._date_band_swatch_color())
 
+    def _put_off_colour_controls(self, section, level: str, row: int) -> None:
+        """POC-M3.6 -- Pick Colour, a swatch and Reset for one Put off shade.
+
+        The colour is held in ``put_off_<level>_color_var`` as ``#RRGGBB``, or
+        blank for the theme's own warning/danger colour. Only the picker and
+        Reset set it, so it is always one or the other; the section's Save
+        writes it.
+        """
+        var = ctk.StringVar(
+            value=normalize_hex_color(getattr(self.settings, f"put_off_{level}_color", "")) or ""
+        )
+        setattr(self, f"put_off_{level}_color_var", var)
+        swatch = ctk.CTkFrame(section, width=48, height=22, corner_radius=6)
+        swatch.grid(row=row, column=3, sticky="w", padx=6, pady=5)
+        swatch.grid_propagate(False)
+        setattr(self, f"put_off_{level}_swatch", swatch)
+
+        def repaint():
+            swatch.configure(fg_color=var.get() or status_text_color(level))
+
+        def pick():
+            word = "yellow" if level == "warning" else "red"
+            picked = colorchooser.askcolor(
+                color=var.get() or status_text_color(level),
+                title=f"Pick the Put off {word} colour",
+            )
+            if picked and picked[1]:
+                var.set(normalize_hex_color(picked[1]) or "")
+                repaint()
+
+        def reset():
+            var.set("")
+            repaint()
+
+        pick_btn = ctk.CTkButton(section, text="Pick Colour", width=100, command=pick)
+        pick_btn.grid(row=row, column=2, sticky="w", padx=6, pady=5)
+        reset_btn = ctk.CTkButton(
+            section, text="Reset", width=70, command=reset, **button_style("secondary"))
+        reset_btn.grid(row=row, column=4, sticky="w", padx=6, pady=5)
+        setattr(self, f"put_off_{level}_pick_btn", pick_btn)
+        setattr(self, f"put_off_{level}_reset_btn", reset_btn)
+        repaint()
+
     def pick_list_date_band_color(self):
         """Choose the Day/Date band colour with the system colour chooser."""
         # Normalised, not raw: Tk raises on a colour it cannot parse, and
@@ -802,6 +845,7 @@ class SettingsScreen(
             section, textvariable=self.put_off_warning_times_var, width=180
         )
         self.put_off_warning_times_entry.grid(row=9, column=1, sticky="w", padx=10, pady=5)
+        self._put_off_colour_controls(section, "warning", row=9)
 
         ctk.CTkLabel(section, text="Put off: red at (times):").grid(
             row=10, column=0, sticky="w", padx=10, pady=5
@@ -813,6 +857,7 @@ class SettingsScreen(
             section, textvariable=self.put_off_danger_times_var, width=180
         )
         self.put_off_danger_times_entry.grid(row=10, column=1, sticky="w", padx=10, pady=5)
+        self._put_off_colour_controls(section, "danger", row=10)
 
         # Save button
         btn_save = ctk.CTkButton(
@@ -886,6 +931,8 @@ class SettingsScreen(
         )
         self.settings.put_off_warning_times = warning_times
         self.settings.put_off_danger_times = danger_times
+        self.settings.put_off_warning_color = self.put_off_warning_color_var.get()
+        self.settings.put_off_danger_color = self.put_off_danger_color_var.get()
         if not self._write_settings(self.date_increment_status_label):
             return
 

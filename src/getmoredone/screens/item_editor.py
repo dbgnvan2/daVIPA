@@ -21,7 +21,7 @@ from .. import week_calendar
 from .. import weekly_tactic_titles
 from ..validation import Validator
 from ..app_settings import AppSettings
-from ..color_contrast import pick_text_color
+from ..color_contrast import normalize_hex_color, pick_text_color
 from ..date_utils import increment_date
 from ..paths import app_data_dir_path
 from ..theme import button_style, combo_box_style, semantic_colors, status_text_color
@@ -1831,7 +1831,9 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
                 text=put_off_text(times, days), fg_color="transparent",
                 text_color=ctk.ThemeManager.theme["CTkLabel"]["text_color"])
         else:
-            fill = status_text_color(level)
+            # POC-M3.6 -- the colour chosen in Settings, or the theme's own.
+            chosen = getattr(settings, f"put_off_{level}_color", "")
+            fill = normalize_hex_color(chosen) or status_text_color(level)
             self.put_off_label.configure(
                 text=put_off_text(times, days), fg_color=fill,
                 text_color=pick_text_color(fill), corner_radius=6)

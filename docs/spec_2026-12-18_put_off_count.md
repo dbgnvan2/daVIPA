@@ -120,6 +120,7 @@ takes a `tmp_path` database.
 | POC-M3.3 | The row is a label, not an entry: it cannot be edited | `test_pocm33_the_row_is_read_only` |
 | POC-M3.4 | Added 2026-12-19. At 3 or more put-offs the line is shaded in the theme's warning colour, at 5 or more in its danger colour, with text colour derived from the fill; below 3 it is plain. The two limits are `put_off_warning_times` and `put_off_danger_times` in settings.json | `test_pocm34_the_level_for_each_count`, `test_pocm34_the_line_is_shaded_by_level`, `test_pocm34_the_limits_come_from_settings` |
 | POC-M3.5 | Added 2026-12-19. Settings ▸ Date Increment Settings has `Put off: yellow at (times)` and `Put off: red at (times)`, starting at the stored limits; Save writes them. Both must be whole numbers above 0 with red higher than yellow, or the section saves nothing and shows an error | `tests/test_put_off_settings.py` |
+| POC-M3.6 | Added 2026-12-19. Each Put off limit row in Settings has Pick Colour, a swatch and Reset. The chosen `#RRGGBB` (`put_off_warning_color`, `put_off_danger_color`) is the fill; blank or not a colour falls back to the theme's warning/danger colour | `test_pocm36_a_chosen_colour_is_the_fill`, `test_pocm36_a_blank_or_bad_colour_falls_back_to_the_theme`, `test_pocm36_pick_reset_and_save_the_colours` |
 
 ### POC-M4 — the record
 

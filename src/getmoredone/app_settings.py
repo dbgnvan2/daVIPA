@@ -107,6 +107,10 @@ class AppSettings:
     # put-offs, and danger at the second number or more.
     put_off_warning_times: int = 3
     put_off_danger_times: int = 5
+    # POC-M3.6 -- the two shades as #RRGGBB; blank is the theme's own warning
+    # or danger colour.
+    put_off_warning_color: str = ""
+    put_off_danger_color: str = ""
 
     # Next Action Window settings
     next_action_window_width: int = 500
