@@ -108,7 +108,7 @@ daVIPA is a desktop task manager focused on prioritization and execution.
   ways: you set one with **Set Parent**, or you file the item under a Weekly
   Tactic — a tactic is the parent of the items filed under it, and behaves like
   one everywhere a parent is shown (the Hierarchical tree, **Show Related**,
-  the editor's `Parent:` line, and the delete guard).
+  and the delete guard).
 - Why: Useful for breaking large work into smaller next actions, and it means
   a week's plan and the work under it are one tree rather than two lists.
 - If an item has both — a parent you set *and* a Weekly Tactic — the parent you
@@ -1302,22 +1302,8 @@ Main fields:
   you leave it blank here, the Timer asks for one when you start a session on an item
   that belongs to a Project — so it is only ever optional, never skipped where it counts.
 - **Planned Minutes** — What: Time estimate. Why: Better scheduling and stats.
-- **Parent** — What: Shown only when the item has one: `Parent: <title>`, with a
-  **View Parent** button that opens that item in its own editor. The parent is the item
-  you set with **Set Parent**, or — if you have not set one — the Weekly Tactic this item
-  is filed under. Why: Know what this task belongs to, and step up to it in one click.
-
-Action Plan (top left):
-- **Project** — What: The Project Board this item is filed under. Why: See at a glance where
-  the item sits in your plan, without opening a tab. Set it with **Set Project**.
-- **Wk Tactic** — What: The Weekly Tactic the item is filed under. Why: Same, for the week.
-  Set it with **Set Wk Tactic**.
-- **Orig. Week** — What: The week the item was originally meant to start. Why: A task pushed
-  out repeatedly still shows where it began.
-- **Depth** — What: How much focus this task needs — Deep, Medium, or Shallow. Why: Set
-  on the Priority tab; echoed here so the whole scheduling picture is visible at once.
-- **Work Block** — What: The time-box to schedule on the calendar (90, 60, or 30 minutes).
-  Why: A ready duration for the calendar button.
+Action Plan (top left): Put off and Orig. Week side by side on the first row, Depth
+and Work Block on the second, then Project, then Wk Tactic.
 - **Put off** — What: How many times the Start Date has been changed, and how many
   calendar days it now sits from the first Start Date — for example `3 times, 14 days`,
   or `Never`. Read-only. Every Start Date change you make counts, from any screen:
@@ -1331,6 +1317,16 @@ Action Plan (top left):
   much. Changes made before this row existed were filled in once from the recorded
   reschedule history, which never recorded the editor's Save or bulk edit, so a count
   that goes back that far can be lower than the real one.
+- **Orig. Week** — What: The week the item was originally meant to start. Why: A task pushed
+  out repeatedly still shows where it began.
+- **Depth** — What: How much focus this task needs — Deep, Medium, or Shallow. Why: Set
+  on the Priority tab; echoed here so the whole scheduling picture is visible at once.
+- **Work Block** — What: The time-box to schedule on the calendar (90, 60, or 30 minutes).
+  Why: A ready duration for the calendar button.
+- **Project** — What: The Project Board this item is filed under. Why: See at a glance where
+  the item sits in your plan, without opening a tab. Set it with **Set Project**.
+- **Wk Tactic** — What: The Weekly Tactic the item is filed under. Why: Same, for the week.
+  Set it with **Set Wk Tactic**.
 
 Tabs:
 

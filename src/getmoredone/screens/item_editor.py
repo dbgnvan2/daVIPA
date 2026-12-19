@@ -17,7 +17,6 @@ from ..models import (
 )
 from .week_collision_notice import (describe_week_collision,
                                     notify_weekly_tactic_changes)
-from ..weekly_tactic import parent_of
 from .. import week_calendar
 from .. import weekly_tactic_titles
 from ..validation import Validator
@@ -269,130 +268,69 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         self.title_entry.grid(row=0, column=1, sticky="ew", padx=(5, 10))
         row_l += 1
 
-        # Action Plan — where this item sits in the plan. Both values are set
-        # through the "Set Project" / "Set Wk Tactic" buttons, so the fields
-        # here are read-only labels; only the original-week stamp is typed.
-        # These used to live on the Organization tab.
+        # Action Plan — where this item sits in the plan. Project and Wk Tactic
+        # are set through the "Set Project" / "Set Wk Tactic" buttons, so they
+        # are read-only labels; only the original-week stamp is typed.
+        # Layout, as the user asked on 2026-12-19: a label/value pair on each
+        # side of the first two rows (Put off | Orig. Week, Depth | Work Block),
+        # then Project and Wk Tactic across the full width. No heading, and no
+        # Parent line -- Show Related and Set Parent cover the parent.
         # Spec:  docs/unused-docs/implementation_plan_2026-08-19_item_editor_project_link.md#pl9
         # Tests: tests/test_item_editor_layout.py
         plan_frame = ctk.CTkFrame(left_col)
         plan_frame.grid(row=row_l, column=0, columnspan=2, sticky="ew", padx=10, pady=(0, 8))
         plan_frame.grid_columnconfigure(1, weight=1)
+        plan_frame.grid_columnconfigure(3, weight=1)
         self.action_plan_frame = plan_frame
 
-        ctk.CTkLabel(
-            plan_frame, text="Action Plan", font=ctk.CTkFont(size=12, weight="bold"),
-        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 2))
+        def plan_label(text, row, column, pady=2):
+            ctk.CTkLabel(plan_frame, text=text).grid(
+                row=row, column=column, sticky="w", padx=(10, 5), pady=pady)
 
-        ctk.CTkLabel(plan_frame, text="Project:").grid(
-            row=1, column=0, sticky="w", padx=(10, 5), pady=2)
-        self.project_label = ctk.CTkLabel(
-            plan_frame, text=self.NO_PROJECT_TEXT, anchor="w",
-            text_color=status_text_color("muted"),
-        )
-        self.project_label.grid(row=1, column=1, sticky="ew", padx=(0, 10), pady=2)
-
-        ctk.CTkLabel(plan_frame, text="Wk Tactic:").grid(
-            row=2, column=0, sticky="w", padx=(10, 5), pady=2)
-        self.weekly_tactic_label = ctk.CTkLabel(
-            plan_frame, text=self.NO_TACTIC_TEXT, anchor="w",
-            text_color=status_text_color("muted"),
-        )
-        self.weekly_tactic_label.grid(row=2, column=1, sticky="ew", padx=(0, 10), pady=2)
-
-        # WT-M3.A.3 — the original-week stamp, editable by hand (WT-D3).
-        ctk.CTkLabel(plan_frame, text="Orig. Week:").grid(
-            row=3, column=0, sticky="w", padx=(10, 5), pady=(2, 2))
-        self.weekly_tactic_start_var = ctk.StringVar()
-        self.weekly_tactic_start_entry = ctk.CTkEntry(
-            plan_frame, width=120, textvariable=self.weekly_tactic_start_var,
-            placeholder_text="YYYY-MM-DD",
-        )
-        self.weekly_tactic_start_entry.grid(
-            row=3, column=1, sticky="w", padx=(0, 10), pady=(2, 2))
-
-        # Depth and Work Block — read-only echoes of the Priority tab. They sit
-        # here so the whole scheduling picture (Project, Wk Tactic, Orig. Week,
-        # Depth, Work Block) is visible without opening a tab.
-        ctk.CTkLabel(plan_frame, text="Depth:").grid(
-            row=4, column=0, sticky="w", padx=(10, 5), pady=2)
-        self.depth_label = ctk.CTkLabel(
-            plan_frame, text="(none)", anchor="w",
-            text_color=status_text_color("muted"),
-        )
-        self.depth_label.grid(row=4, column=1, sticky="ew", padx=(0, 10), pady=2)
-
-        ctk.CTkLabel(plan_frame, text="Work Block:").grid(
-            row=5, column=0, sticky="w", padx=(10, 5), pady=(2, 8))
-        self.work_block_label = ctk.CTkLabel(
-            plan_frame, text="(none)", anchor="w",
-            text_color=status_text_color("muted"),
-        )
-        self.work_block_label.grid(row=5, column=1, sticky="ew", padx=(0, 10), pady=2)
+        def plan_value(text, row, column, columnspan=1, pady=2):
+            label = ctk.CTkLabel(
+                plan_frame, text=text, anchor="w",
+                text_color=status_text_color("muted"),
+            )
+            label.grid(row=row, column=column, columnspan=columnspan,
+                       sticky="ew", padx=(0, 10), pady=pady)
+            return label
 
         # POC-M3 -- how often the Start Date changed and how far it has moved
         # from the first one. A label: the count is kept by the save path and
         # is not the user's to type.
         # Spec:  docs/spec_2026-12-18_put_off_count.md
         # Tests: tests/test_put_off_count_editor.py
-        ctk.CTkLabel(plan_frame, text="Put off:").grid(
-            row=6, column=0, sticky="w", padx=(10, 5), pady=(2, 8))
-        self.put_off_label = ctk.CTkLabel(
-            plan_frame, text=put_off_text(0, 0), anchor="w",
-            text_color=status_text_color("muted"),
-        )
-        self.put_off_label.grid(row=6, column=1, sticky="ew", padx=(0, 10), pady=(2, 8))
+        plan_label("Put off:", 0, 0, pady=(8, 2))
+        self.put_off_label = plan_value(put_off_text(0, 0), 0, 1, pady=(8, 2))
         self._refresh_put_off_display(getattr(self, "item", None))
+
+        # WT-M3.A.3 — the original-week stamp, editable by hand (WT-D3).
+        plan_label("Orig. Week:", 0, 2, pady=(8, 2))
+        self.weekly_tactic_start_var = ctk.StringVar()
+        self.weekly_tactic_start_entry = ctk.CTkEntry(
+            plan_frame, width=120, textvariable=self.weekly_tactic_start_var,
+            placeholder_text="YYYY-MM-DD",
+        )
+        self.weekly_tactic_start_entry.grid(
+            row=0, column=3, sticky="w", padx=(0, 10), pady=(8, 2))
+
+        # Depth and Work Block — read-only echoes of the Priority tab, so the
+        # whole scheduling picture is visible without opening a tab.
+        plan_label("Depth:", 1, 0)
+        self.depth_label = plan_value("(none)", 1, 1)
+        plan_label("Work Block:", 1, 2)
+        self.work_block_label = plan_value("(none)", 1, 3)
+
+        plan_label("Project:", 2, 0)
+        self.project_label = plan_value(self.NO_PROJECT_TEXT, 2, 1, columnspan=3)
+        plan_label("Wk Tactic:", 3, 0, pady=(2, 8))
+        self.weekly_tactic_label = plan_value(
+            self.NO_TACTIC_TEXT, 3, 1, columnspan=3, pady=(2, 8))
         row_l += 1
 
         self.refresh_weekly_tactic_display()
         self.refresh_project_display()
-
-        # Parent Info (if applicable)
-        #
-        # WTP-M4.1/M4.2 — the parent is whatever ``parent_of`` says it is, so a
-        # week-filed item names its Weekly Tactic here, and an item that is
-        # both a subtask and week-filed names the nearer of the two (WTP-D3).
-        # Reading ``parent_id`` directly is what left a week-filed item with no
-        # parent line at all.
-        # Spec:  docs/spec_2026-11-08_weekly_tactic_as_parent.md#wtp-m4
-        # Tests: tests/test_weekly_tactic_parent.py::test_wtpm41_editor_shows_tactic_as_parent
-        #        tests/test_weekly_tactic_parent.py::test_wtpm43_view_parent_button_opens_the_parent
-        #
-        # ``parent_of`` names the link as recorded; the row may be gone, which
-        # the existing ``if parent_item`` already covered and still does — a
-        # tactic deleted out from under an item leaves no parent line rather
-        # than a line naming nothing.
-        parent_id = parent_of(self.item) if self.item else None
-        parent_item = (
-            self.db_manager.get_action_item(parent_id) if parent_id else None
-        )
-        if parent_item:
-            parent_row = ctk.CTkFrame(left_col, fg_color="transparent")
-            parent_row.grid(row=row_l, column=0, columnspan=2, sticky="w",
-                            padx=10)
-            ctk.CTkLabel(
-                parent_row,
-                text=f"Parent: {parent_item.title}",
-                font=ctk.CTkFont(size=11),
-                text_color=semantic_colors()["muted_text"],
-            ).pack(side="left")
-            # WTP-M4.3 — ``view_parent_item`` has existed since the hierarchy
-            # work and was bound to nothing. Binding it gives the
-            # ``parent_id`` case a button it never had as well, which the spec
-            # records in §7 as deliberate: the alternative is a tactic parent
-            # line with a button and a subtask parent line without one.
-            self.view_parent_button = ctk.CTkButton(
-                parent_row,
-                text="View Parent",
-                width=90,
-                height=22,
-                font=ctk.CTkFont(size=11),
-                **button_style("secondary"),
-                command=lambda pid=parent_item.id: self.view_parent_item(pid),
-            )
-            self.view_parent_button.pack(side="left", padx=(8, 0))
-            row_l += 1
 
         # Description and Next Action — each with a Pop Out button on its
         # label row (TPO-M1), and a draggable divider between them that
