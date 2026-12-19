@@ -788,6 +788,32 @@ class SettingsScreen(
         )
         self.plan_items_col_width_entry.grid(row=8, column=1, sticky="w", padx=10, pady=5)
 
+        # POC-M3.5 -- the put-off counts at which the editor's Put off line is
+        # shaded warning (yellow) and danger (red).
+        # Spec:  docs/spec_2026-12-18_put_off_count.md
+        # Tests: tests/test_put_off_settings.py
+        ctk.CTkLabel(section, text="Put off: yellow at (times):").grid(
+            row=9, column=0, sticky="w", padx=10, pady=5
+        )
+        self.put_off_warning_times_var = ctk.StringVar(
+            value=str(getattr(self.settings, "put_off_warning_times", 3))
+        )
+        self.put_off_warning_times_entry = ctk.CTkEntry(
+            section, textvariable=self.put_off_warning_times_var, width=180
+        )
+        self.put_off_warning_times_entry.grid(row=9, column=1, sticky="w", padx=10, pady=5)
+
+        ctk.CTkLabel(section, text="Put off: red at (times):").grid(
+            row=10, column=0, sticky="w", padx=10, pady=5
+        )
+        self.put_off_danger_times_var = ctk.StringVar(
+            value=str(getattr(self.settings, "put_off_danger_times", 5))
+        )
+        self.put_off_danger_times_entry = ctk.CTkEntry(
+            section, textvariable=self.put_off_danger_times_var, width=180
+        )
+        self.put_off_danger_times_entry.grid(row=10, column=1, sticky="w", padx=10, pady=5)
+
         # Save button
         btn_save = ctk.CTkButton(
             section,
@@ -796,12 +822,12 @@ class SettingsScreen(
             **button_style("primary"),
             width=150
         )
-        btn_save.grid(row=9, column=0, sticky="w", padx=10, pady=10)
+        btn_save.grid(row=11, column=0, sticky="w", padx=10, pady=10)
 
         # Status label
         self.date_increment_status_label = self._status_label(section, text="", level="success")
         self.date_increment_status_label.grid(
-            row=9, column=1, sticky="w", padx=10, pady=10)
+            row=11, column=1, sticky="w", padx=10, pady=10)
 
         # Info
         info_text = ("These settings control how dates are incremented when using:\n"
@@ -810,11 +836,24 @@ class SettingsScreen(
                      "• Continue button (duplicate action for next day)\n\n"
                      "Note: Manual date entry is not affected by these settings.")
         self._info_label(section, text=info_text, justify="left", wraplength=600).grid(
-            row=10, column=0, columnspan=2, sticky="w", padx=10, pady=5
+            row=12, column=0, columnspan=2, sticky="w", padx=10, pady=5
         )
 
     def save_date_increment_settings(self):
         """Save date increment settings."""
+        # POC-M3.5 -- checked first, before any field is written to the
+        # shared settings object: red must come after yellow, or the yellow
+        # shade could never show. A refused pair saves nothing.
+        warning_times = self._parse_positive_int(
+            self.put_off_warning_times_var.get(), default=0)
+        danger_times = self._parse_positive_int(
+            self.put_off_danger_times_var.get(), default=0)
+        if not warning_times or not danger_times or danger_times <= warning_times:
+            self._set_status(
+                self.date_increment_status_label,
+                "Put off limits must be whole numbers above 0, with red higher than yellow",
+                "error")
+            return
         self.settings.include_saturday = self.include_saturday_var.get()
         self.settings.include_sunday = self.include_sunday_var.get()
         self.settings.default_columns_expanded = self.default_columns_expanded_var.get()
@@ -845,6 +884,8 @@ class SettingsScreen(
             self.plan_items_col_width_var.get(),
             default=getattr(self.settings, "plan_items_col_width", 260)
         )
+        self.settings.put_off_warning_times = warning_times
+        self.settings.put_off_danger_times = danger_times
         if not self._write_settings(self.date_increment_status_label):
             return
 

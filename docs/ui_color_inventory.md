@@ -2356,9 +2356,9 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | `src/getmoredone/screens/drag_schedule_support.py:63` | `color = str(configured_value or "#FFFFFF").strip()` |
 | `src/getmoredone/screens/drag_schedule_support.py:67` | `return "#FFFFFF"` |
 | `src/getmoredone/screens/settings.py:746` | `value=getattr(self.settings, "drag_schedule_date_text_color", "#FFFFFF")` |
-| `src/getmoredone/screens/settings.py:834` | `color_value = self.drag_schedule_text_color_var.get().strip() or "#FFFFFF"` |
-| `src/getmoredone/screens/settings.py:838` | `color_value = "#FFFFFF"` |
-| `src/getmoredone/screens/settings.py:862` | `initial = self.drag_schedule_text_color_var.get().strip() or "#FFFFFF"` |
+| `src/getmoredone/screens/settings.py:873` | `color_value = self.drag_schedule_text_color_var.get().strip() or "#FFFFFF"` |
+| `src/getmoredone/screens/settings.py:877` | `color_value = "#FFFFFF"` |
+| `src/getmoredone/screens/settings.py:903` | `initial = self.drag_schedule_text_color_var.get().strip() or "#FFFFFF"` |
 | `src/getmoredone/screens/settings_priority_colors.py:199` | ``` ``#FFFFFF``, and a user who typed a colour they meant has no way to ``` |
 | `themes/apple_grey.json:18` | `"#FFFFFF",` |
 | `themes/apple_grey.json:22` | `"#FFFFFF",` |
