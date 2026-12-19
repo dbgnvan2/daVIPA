@@ -371,6 +371,12 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         """
         # Get existing item to preserve original_due_date if it exists
         existing = self.get_action_item(item.id)
+        # POC-M2.4 -- only a Start Date the caller asked for is a put-off.
+        # Taken before the week snap and the re-file below, which can move the
+        # date on a save that did not ask to (a week item left mid-week).
+        # Tests: tests/test_put_off_count.py::test_pocm24_a_save_that_only_snaps_a_week_item_counts_nothing
+        count_put_off = count_put_off and (
+            existing is None or item.start_date != existing.start_date)
         if existing is not None:
             # today_pin_rank is owned exclusively by pin_item_to_today_top (a
             # targeted, column-only update). A full-object save must never
