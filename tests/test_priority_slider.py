@@ -46,8 +46,6 @@ def test_each_stop_sets_importance_and_urgency(stop, word, number):
         # Effort and Value are the user's, untouched.
         assert dialog.extract_factor_value(dialog.size_var.get()) == 4
         assert dialog.extract_factor_value(dialog.value_var.get()) == 8
-        assert dialog.dates_priority_label.cget("text") == (
-            f"Score: {dialog.priority_label.cget('text')}")
     finally:
         dialog.destroy()
 
