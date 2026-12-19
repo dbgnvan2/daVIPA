@@ -65,6 +65,7 @@ def _stub(manager, item_id, item, texts):
         _loaded_extra_project_links=0,
         NO_PROJECT_TEXT=ItemEditorDialog.NO_PROJECT_TEXT,
         project_label=SimpleNamespace(configure=lambda **kw: None),
+        put_off_label=SimpleNamespace(configure=lambda **kw: None),
         notes_frame=SimpleNamespace(winfo_children=lambda: []),
         error_label=SimpleNamespace(configure=lambda **kw: texts.append(kw.get("text"))),
         after=lambda *a, **k: None,
@@ -80,7 +81,9 @@ def _stub(manager, item_id, item, texts):
                  # boxes first. The real method, not a no-op: it reads
                  # ``text_popouts`` through getattr, so a stub with no
                  # pop-outs is a case it has to handle.
-                 "sync_text_popouts"):
+                 "sync_text_popouts",
+                 # POC-M3 — a successful save refreshes the Put off row.
+                 "_refresh_put_off_display"):
         method = getattr(ItemEditorDialog, name)
         setattr(stub, name, (lambda m: lambda *a, **kw: m(stub, *a, **kw))(method))
     stub._canonical_weekly_tactic_title = lambda *a: a[0]

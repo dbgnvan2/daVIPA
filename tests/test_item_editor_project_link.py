@@ -42,6 +42,10 @@ def _project_stub(manager, item_id=None, loaded_project_id=None, extra=0):
     stub._load_project_baseline = lambda: ItemEditorDialog._load_project_baseline(stub)
     stub.apply_project_selection = lambda board_id: ItemEditorDialog.apply_project_selection(stub, board_id)
     stub._apply_project_link = lambda item_id: ItemEditorDialog._apply_project_link(stub, item_id)
+    # POC-M3 — a successful save refreshes the Put off row.
+    stub.put_off_label = SimpleNamespace(configure=lambda **kw: None)
+    stub._refresh_put_off_display = (
+        lambda item: ItemEditorDialog._refresh_put_off_display(stub, item))
     return stub, texts
 
 
