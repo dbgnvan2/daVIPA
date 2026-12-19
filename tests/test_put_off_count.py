@@ -213,7 +213,14 @@ def test_pocm16_a_failed_backfill_is_retried_on_the_next_open(tmp_path, monkeypa
         retried.close()
 
 
-def test_pocm17_backfill_logs_n_of_m(tmp_path, caplog):
+def test_pocm17_backfill_logs_n_of_m(tmp_path):
+    """The line reaches the migration log the app writes to a file.
+
+    Listened for on that logger itself, as test_wt_m7a5 does: the module
+    logger it used first had no handler in the app, so INFO was dropped.
+    """
+    from src.getmoredone.weekly_tactic_logging import get_weekly_tactic_logger
+
     def build(manager):
         moved = _item(manager, "2026-12-21")
         _item(manager, "2026-12-17")
@@ -222,15 +229,27 @@ def test_pocm17_backfill_logs_n_of_m(tmp_path, caplog):
         _history(manager, moved, "2026-11-01", "2026-11-08", "inv_repair", "2026-11-01T09:00:00")
         return moved
 
-    with caplog.at_level(logging.INFO, logger=database_module.logger.name):
+    live = get_weekly_tactic_logger()
+    assert any(isinstance(h, logging.FileHandler) for h in live.handlers)
+    records = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record):
+            records.append(record.getMessage())
+
+    probe = _Capture(level=logging.INFO)
+    live.addHandler(probe)
+    try:
         manager, _, _ = _upgrading(tmp_path, build)
+    finally:
+        live.removeHandler(probe)
     try:
         assert manager.db.put_off_backfill_report == {
             "items": 2, "items_with_moves": 1,
             "history_rows": 3, "history_counted": 1,
         }
         assert ("[put_off] filled 1 of 2 items from 1 of 3 history rows"
-                " (2 skipped)") in caplog.text
+                " (2 skipped)") in records
     finally:
         manager.close()
 
@@ -425,5 +444,33 @@ def test_pocm24_a_save_that_only_snaps_a_week_item_counts_nothing(tmp_path):
 
         assert manager.get_action_item(tactic.id).start_date == "2026-02-23"
         assert _read(manager, tactic.id)[0] == 0
+    finally:
+        vps.close()
+
+
+def test_pocm23_a_week_chosen_in_the_picker_counts(tmp_path):
+    """Set Wk Tactic changes only the link; the save moves the date into the
+    chosen week. That is the user's move, so it counts."""
+    from tests.weekly_tactic_fixtures import make_daily_item
+
+    vps = make_vps(tmp_path)
+    try:
+        manager = vps.db_manager
+        ape_id = seed_ape(vps)
+        here = make_week_item(vps, ape_id, start="2026-02-23", due="2026-03-01")
+        there = make_week_item(vps, ape_id, start="2026-03-30", due="2026-04-05",
+                               title="Chosen")
+        item = make_daily_item(vps, "Task", start="2026-02-25", due="2026-02-25")
+        filed = manager.get_action_item(item.id)
+        filed.weekly_tactic_id = here.id
+        manager.update_action_item(filed)
+        assert _read(manager, item.id)[0] == 0
+
+        chosen = manager.get_action_item(item.id)
+        chosen.weekly_tactic_id = there.id
+        manager.update_action_item(chosen, follow_tactic=True)
+
+        assert manager.get_action_item(item.id).start_date == "2026-04-01"
+        assert _read(manager, item.id)[:2] == (1, 35)
     finally:
         vps.close()
