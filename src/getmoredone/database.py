@@ -14,6 +14,7 @@ from .paths import resolve_db_path
 from .vps_schema import VPSSchema
 from .link_integrity import run_link_integrity_migrations
 from .weekly_tactic_migrations import run_weekly_tactic_migrations
+from .weekly_tactic_logging import get_weekly_tactic_logger
 
 logger = logging.getLogger(__name__)
 
@@ -569,7 +570,9 @@ class Database:
             raise
         conn.execute("RELEASE put_off_backfill")
         self.put_off_backfill_report = report
-        logger.info(
+        # The migration log with a file handler: this module's own logger has
+        # none in the app, so an INFO line there is dropped (POC-M1.7).
+        get_weekly_tactic_logger().info(
             "[put_off] filled %d of %d items from %d of %d history rows (%d skipped)",
             report["items_with_moves"], report["items"],
             report["history_counted"], report["history_rows"],

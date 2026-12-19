@@ -375,8 +375,11 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         # Taken before the week snap and the re-file below, which can move the
         # date on a save that did not ask to (a week item left mid-week).
         # Tests: tests/test_put_off_count.py::test_pocm24_a_save_that_only_snaps_a_week_item_counts_nothing
+        # follow_tactic is the user choosing a week in Set Wk Tactic: the
+        # re-file moves the date for them, and that move counts.
         count_put_off = count_put_off and (
-            existing is None or item.start_date != existing.start_date)
+            existing is None or follow_tactic
+            or item.start_date != existing.start_date)
         if existing is not None:
             # today_pin_rank is owned exclusively by pin_item_to_today_top (a
             # targeted, column-only update). A full-object save must never
