@@ -3102,11 +3102,13 @@ The next occurrence of a recurring item is not tested on its own: it is a new
 
 CI crashed natively in 18 of 90 jobs: SIGSEGV, or a Tcl_Panic abort, inside
 `Tk_DestroyWindow` or `update`. Worker threads in the Plan and calendar tests
-freed dead Tk objects off the Tk thread. 3 of 48 jobs crashed with both
-guards in place, all at `tests/test_screen_resize_spc.py:546`; that cause is
-open.
+freed dead Tk objects off the Tk thread. With GC-T1 and GC-T2, 5 of 57 jobs
+still crashed, mostly at `tests/test_screen_resize_spc.py:546`; with the five
+worker-thread files outside the main process, 0 of 72 (GC-T3). What those
+files leave behind that damages Tk is not identified.
 
 | ID | Criterion | Status | Evidence |
 |---|---|---|---|
 | **GC-T1** | automatic collection is off for the run; each test's garbage is collected at its teardown, on the main thread | done | `conftest.py` (`_no_collection_on_a_worker_thread`, `_destroy_windows_left_behind_by_this_test`); `tests/test_gc_on_tk_thread.py::test_automatic_collection_is_off_while_tests_run`, `::test_a_worker_thread_allocating_does_not_collect`, `::test_garbage_left_by_a_test_is_collected_at_its_teardown` |
 | **GC-T2** | a thread's target and arguments are released on the main thread at teardown, never by the worker | done | `conftest.py` (`_hold_thread_targets`, `_release_thread_targets`); `tests/test_gc_on_tk_thread.py::test_a_finished_worker_releases_nothing_off_the_main_thread` |
+| **GC-T3** | CI runs the tests that start worker threads in a second process; the two processes together run every test | done | `.github/workflows/tests.yml`, `pytest.ini` (`worker_threads`); `tests/test_ci_contract.py::test_gct3_worker_threads_marker_covers_exactly_the_worker_files`, `::test_gct3_ci_runs_both_halves_of_the_split` |
