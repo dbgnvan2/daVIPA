@@ -591,19 +591,17 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             label = ctk.CTkLabel(slider_frame, text=word, font=ctk.CTkFont(size=11))
             label.grid(row=1, column=col, columnspan=span, sticky=sticky)
             self.priority_slider_labels.append(label)
-        self.dates_priority_label = ctk.CTkLabel(
-            slider_frame, text="", font=ctk.CTkFont(size=12, weight="bold"))
-        self.dates_priority_label.grid(row=2, column=0, columnspan=6, sticky="w")
         r += 1
 
         # Read-only info: a caption in column 0, the value in column 1 under
-        # the date boxes. Load sets only the value, so the caption stays.
+        # the date boxes, in the same font as the Priority label (2026-12-19).
+        # Load sets only the value, so the caption stays.
         # Tests: tests/test_item_editor_layout.py::test_dates_tab_info_lines_have_captions
         def info_row(caption, initial):
             nonlocal r
-            caption_label = ctk.CTkLabel(tab, text=caption, font=ctk.CTkFont(size=11))
+            caption_label = ctk.CTkLabel(tab, text=caption)
             caption_label.grid(row=r, column=0, sticky="w", padx=10)
-            value = ctk.CTkLabel(tab, text=initial, font=ctk.CTkFont(size=11))
+            value = ctk.CTkLabel(tab, text=initial)
             value.grid(row=r, column=1, sticky="w", padx=7)
             r += 1
             return caption_label, value
@@ -1770,7 +1768,6 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         # row-click popup and with what the row will actually be stored as.
         score_text = priority_score_label(importance, urgency, size, value)
         self.priority_label.configure(text=score_text)
-        self.dates_priority_label.configure(text=f"Score: {score_text}")
         self._sync_priority_slider()
 
     def _on_priority_slider(self, position) -> None:

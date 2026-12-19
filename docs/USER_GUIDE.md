@@ -1343,7 +1343,7 @@ Dates:
   Why: Keep meeting time visible.
 - **Priority slider** — What: Four stops, Low, Medium, High and Critical. Moving it sets
   both Importance and Urgency on the Priority tab to that word; Effort and Value are left
-  as they are. The score shows underneath. Changing Importance or Urgency on the Priority
+  as they are. Changing Importance or Urgency on the Priority
   tab moves the slider to the higher of the two. Why: Set an item's priority in one move
   without opening the Priority tab.
 - **Orig Due** — What: The first due date the item had; it does not change when the due
