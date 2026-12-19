@@ -59,6 +59,20 @@ if TYPE_CHECKING:
     from ..vps_manager import VPSManager
 
 
+def put_off_text(times: int, days: int) -> str:
+    """The Put off row's wording: ``3 times, 14 days``, or ``Never``.
+
+    Purpose: POC-M3.2 -- one wording for the count and the days.
+    Spec:    docs/spec_2026-12-18_put_off_count.md
+    Tests:   tests/test_put_off_count_editor.py::test_pocm32_the_row_wording
+    """
+    if not times:
+        return "Never"
+    time_word = "time" if times == 1 else "times"
+    day_word = "day" if abs(days) == 1 else "days"
+    return f"{times} {time_word}, {days} {day_word}"
+
+
 def _get_weekly_debug_logger() -> logging.Logger:
     logger = logging.getLogger("getmoredone.weekly_tactic")
     if logger.handlers:
@@ -314,7 +328,21 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             plan_frame, text="(none)", anchor="w",
             text_color=status_text_color("muted"),
         )
-        self.work_block_label.grid(row=5, column=1, sticky="ew", padx=(0, 10), pady=(2, 8))
+        self.work_block_label.grid(row=5, column=1, sticky="ew", padx=(0, 10), pady=2)
+
+        # POC-M3 -- how often the Start Date changed and how far it has moved
+        # from the first one. A label: the count is kept by the save path and
+        # is not the user's to type.
+        # Spec:  docs/spec_2026-12-18_put_off_count.md
+        # Tests: tests/test_put_off_count_editor.py
+        ctk.CTkLabel(plan_frame, text="Put off:").grid(
+            row=6, column=0, sticky="w", padx=(10, 5), pady=(2, 8))
+        self.put_off_label = ctk.CTkLabel(
+            plan_frame, text=put_off_text(0, 0), anchor="w",
+            text_color=status_text_color("muted"),
+        )
+        self.put_off_label.grid(row=6, column=1, sticky="ew", padx=(0, 10), pady=(2, 8))
+        self._refresh_put_off_display(getattr(self, "item", None))
         row_l += 1
 
         self.refresh_weekly_tactic_display()
@@ -1472,6 +1500,9 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
                     self.item = self.db_manager.get_action_item(item.id) or item
                 self.refresh_project_display()
 
+            # POC-M3 -- the save brought the count on ``item`` up to date.
+            self._refresh_put_off_display(item)
+
             # Clear error message on successful save
             self.error_label.configure(text="✓ Saved")
             # Reset the message after 2 seconds
@@ -1740,6 +1771,14 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         self.priority_label.configure(
             text=priority_score_label(importance, urgency, size, value)
         )
+
+    def _refresh_put_off_display(self, item) -> None:
+        """Show ``item``'s put-off count on the Action Plan block."""
+        if item is None:
+            self.put_off_label.configure(text=put_off_text(0, 0))
+        else:
+            self.put_off_label.configure(
+                text=put_off_text(item.put_off_count, item.put_off_days))
 
     def _refresh_scheduling_display(self):
         """Mirror the Priority tab's Depth/Work Block onto the Action Plan block."""
