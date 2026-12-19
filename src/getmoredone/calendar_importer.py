@@ -179,7 +179,9 @@ def import_upcoming_calendar_events(
                     # outside its tactic's week until touched by hand.
                     # Spec:  docs/spec_2026-08-18_weekly_tactic_scheduling.md#wt-d12
                     # Tests: tests/test_weekly_tactic_surfaces.py::test_wt_m6b3_calendar_import_does_not_cascade
-                    dbm.update_action_item(existing_item, refile=False)
+                    # POC-M2.9 -- the event moved in Google, not put off here.
+                    dbm.update_action_item(
+                        existing_item, refile=False, count_put_off=False)
                     stats["updated_existing"] += 1
                 continue
 

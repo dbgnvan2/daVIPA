@@ -3,7 +3,7 @@ Data models for GetMoreDone application.
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Dict, Mapping, Optional
 from uuid import uuid4
 
@@ -75,9 +75,32 @@ class ActionItem:
     is_habit: bool = False  # VSP: Indicates if this is a habit item
     percent_complete: int = 0  # VSP: Completion percentage (0-100)
     today_pin_rank: Optional[int] = None  # Today list manual pin: higher = nearer top; None = unpinned
+    # POC-M1: how many times the Start Date changed, and the first one held.
+    # Owned by DatabaseManager._count_put_off and the migration; a full-object
+    # save never writes them, so an old copy of the item cannot reset them.
+    put_off_count: int = 0
+    first_start_date: Optional[str] = None
     id: str = field(default_factory=lambda: str(uuid4()))
     created_at: str = field(default_factory=lambda: datetime.now().isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now().isoformat())
+
+    @property
+    def put_off_days(self) -> int:
+        """Calendar days from the first Start Date to the current one.
+
+        Purpose: POC-M2.11 -- days is derived, so it cannot disagree with the
+                 dates. Negative when the item now starts before its first date.
+        Spec:    docs/spec_2026-12-18_put_off_count.md
+        Tests:   tests/test_put_off_count.py::test_pocm211_days_is_derived_from_the_two_dates
+        """
+        if not self.start_date or not self.first_start_date:
+            return 0
+        try:
+            current = date.fromisoformat(self.start_date[:10])
+            first = date.fromisoformat(self.first_start_date[:10])
+        except ValueError:
+            return 0
+        return (current - first).days
 
     def calculate_priority_score(self) -> int:
         """This item's priority score: the capped product of its four factors.

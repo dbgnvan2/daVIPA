@@ -17,6 +17,35 @@ from .weekly_tactic_migrations import run_weekly_tactic_migrations
 
 logger = logging.getLogger(__name__)
 
+# POC-M1.4 — reschedule_history reasons for moves the app made itself. A row
+# with one of these is not a put-off.
+PUT_OFF_SYSTEM_REASONS = ("completion_refile", "inv_repair")
+
+# POC-M1.3 to M1.5 — one statement, so every item is filled or none is. A
+# counted row is a real Start Date change the user made; the first Start Date
+# is the from_start of the earliest one, or the current start when there is
+# none.
+PUT_OFF_BACKFILL_SQL = """
+    WITH counted AS (
+        SELECT item_id, from_start, created_at, rowid AS rid
+        FROM reschedule_history
+        WHERE from_start IS NOT NULL
+          AND to_start IS NOT NULL
+          AND from_start <> to_start
+          AND (reason IS NULL OR reason NOT IN (?, ?))
+    )
+    UPDATE action_items SET
+        put_off_count = (
+            SELECT COUNT(*) FROM counted c WHERE c.item_id = action_items.id
+        ),
+        first_start_date = COALESCE(
+            (SELECT c.from_start FROM counted c
+              WHERE c.item_id = action_items.id
+              ORDER BY c.created_at, c.rid LIMIT 1),
+            start_date
+        )
+"""
+
 
 class _DeferredCommitConnection:
     """A connection whose ``commit()`` is suppressed inside a transaction.
@@ -125,6 +154,8 @@ class Database:
         # Database, and an unguarded call runs the backfill twice per
         # launch, overwriting the first (real) report with a no-op one.
         self.link_integrity_report: Optional[dict] = None
+        # POC-M1.7. Set only by the open that ran the put-off backfill.
+        self.put_off_backfill_report: Optional[dict] = None
 
     def connect(self) -> sqlite3.Connection:
         """Open database connection and enable foreign keys."""
@@ -200,6 +231,12 @@ class Database:
                 item_type         TEXT NOT NULL DEFAULT 'daily',
                 annual_plan_element_id TEXT,
                 today_pin_rank    INTEGER,
+                -- POC-M1: times the Start Date changed, and the first Start
+                -- Date the item held. Days is derived from the dates, not
+                -- stored. Written only by DatabaseManager._count_put_off and
+                -- the migration.
+                put_off_count     INTEGER NOT NULL DEFAULT 0,
+                first_start_date  TEXT,
 
                 created_at        TEXT NOT NULL,
                 updated_at        TEXT NOT NULL
@@ -499,6 +536,46 @@ class Database:
 
         conn.commit()
 
+    def _add_first_start_date_and_backfill(self, conn: sqlite3.Connection):
+        """Add ``first_start_date`` and fill both put-off columns from history.
+
+        Purpose: POC-M1 -- an upgrading database starts with the moves it
+                 already recorded, not at zero.
+        Spec:    docs/spec_2026-12-18_put_off_count.md
+        Tests:   tests/test_put_off_count.py::test_pocm13_backfill_counts_history_and_takes_the_earliest_start
+
+        Moves made through the Item Editor's Save or the bulk edit before this
+        version wrote no history row, so a filled count can be low.
+        """
+        conn.execute("SAVEPOINT put_off_backfill")
+        try:
+            conn.execute("ALTER TABLE action_items ADD COLUMN first_start_date TEXT")
+            conn.execute(PUT_OFF_BACKFILL_SQL, PUT_OFF_SYSTEM_REASONS)
+            report = {
+                "items": conn.execute(
+                    "SELECT COUNT(*) FROM action_items").fetchone()[0],
+                "items_with_moves": conn.execute(
+                    "SELECT COUNT(*) FROM action_items WHERE put_off_count > 0"
+                ).fetchone()[0],
+                "history_rows": conn.execute(
+                    "SELECT COUNT(*) FROM reschedule_history").fetchone()[0],
+                "history_counted": conn.execute(
+                    "SELECT COALESCE(SUM(put_off_count), 0) FROM action_items"
+                ).fetchone()[0],
+            }
+        except Exception:
+            conn.execute("ROLLBACK TO put_off_backfill")
+            conn.execute("RELEASE put_off_backfill")
+            raise
+        conn.execute("RELEASE put_off_backfill")
+        self.put_off_backfill_report = report
+        logger.info(
+            "[put_off] filled %d of %d items from %d of %d history rows (%d skipped)",
+            report["items_with_moves"], report["items"],
+            report["history_counted"], report["history_rows"],
+            report["history_rows"] - report["history_counted"],
+        )
+
     def _run_migrations(self, conn: sqlite3.Connection):
         """Run migrations for existing databases."""
         # Check if contact_id column exists in action_items
@@ -676,6 +753,19 @@ class Database:
                 ALTER TABLE action_items
                 ADD COLUMN work_block INTEGER
             """)
+
+        # POC-M1 — the put-off count. first_start_date is added last and in
+        # one savepoint with the backfill, so its presence means the backfill
+        # ran: a failure takes the column back out and the next open retries.
+        # Spec:  docs/spec_2026-12-18_put_off_count.md
+        # Tests: tests/test_put_off_count.py::test_pocm16_a_failed_backfill_is_retried_on_the_next_open
+        if 'put_off_count' not in columns:
+            conn.execute("""
+                ALTER TABLE action_items
+                ADD COLUMN put_off_count INTEGER NOT NULL DEFAULT 0
+            """)
+        if 'first_start_date' not in columns:
+            self._add_first_start_date_and_backfill(conn)
 
         # RP-2.2a — the work_logs audit trail. Each ALTER is guarded
         # individually rather than as a block: a DB half-migrated by an

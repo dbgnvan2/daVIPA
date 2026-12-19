@@ -285,8 +285,9 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
                 "group", category, planned_minutes, depth, work_block, status, completed_at,
                 week_action_id, annual_plan_element_id, item_type, segment_description_id, is_habit, percent_complete,
                 today_pin_rank, weekly_tactic_start_date,
+                put_off_count, first_start_date,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             item.id, item.who, item.contact_id, item.parent_id, item.weekly_tactic_id, item.title, item.description,
             item.next_action, item.deliverable,
@@ -298,8 +299,13 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
             item.week_action_id, item.annual_plan_element_id, item.item_type, item.segment_description_id, 1 if item.is_habit else 0,
             item.percent_complete,
             item.today_pin_rank, item.weekly_tactic_start_date,
+            # POC-M2.1/M2.10 -- a new item, a duplicate and a next occurrence
+            # all start uncounted, whatever the object they were built from
+            # carries.
+            0, item.start_date,
             item.created_at, item.updated_at
         ))
+        item.put_off_count, item.first_start_date = 0, item.start_date
 
         self._commit_unless_in_transaction()
         return item.id
@@ -316,8 +322,14 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         return None
 
     def update_action_item(self, item: ActionItem, normalize_week_dates: bool = True,
-                           refile: bool = True, follow_tactic: bool = False) -> bool:
+                           refile: bool = True, follow_tactic: bool = False,
+                           count_put_off: bool = True) -> bool:
         """Update an existing action item.
+
+            count_put_off: POC-M2 -- False for a Start Date change the app made
+                rather than the user. Only the Google Calendar importer passes
+                it; the completion re-file reaches ``_save_action_item``
+                directly and passes it there.
 
             follow_tactic: WT-D1 — True files the item into the week of the
                 Weekly Tactic it now names, rather than the week its own start
@@ -410,9 +422,10 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
                 self._refile_into_weekly_tactic(item, target)
             else:
                 self.last_cascade_report = None
-            return self._save_action_item(item, existing)
+            return self._save_action_item(item, existing, count_put_off)
 
-    def _save_action_item(self, item: ActionItem, existing: Optional[ActionItem]) -> bool:
+    def _save_action_item(self, item: ActionItem, existing: Optional[ActionItem],
+                          count_put_off: bool = True) -> bool:
         """The write half of ``update_action_item``.
 
         Separated so the re-file can run inside the same transaction, ahead of
@@ -434,8 +447,46 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
         except sqlite3.IntegrityError as exc:
             self._handle_week_collision(item, original_dates, exc)
 
+        self._count_put_off(item, existing, count_put_off)
         self._commit_unless_in_transaction()
         return self.last_week_collision is None
+
+    def _count_put_off(self, item: ActionItem, existing: Optional[ActionItem],
+                       count: bool) -> None:
+        """Count a Start Date change, from the date the row holds after the save.
+
+        Purpose: POC-M2 -- one place counts every Start Date change, whichever
+                 screen made it, and the only writer of the two columns
+                 outside the migration.
+        Spec:    docs/spec_2026-12-18_put_off_count.md
+        Tests:   tests/test_put_off_count.py::test_pocm22_the_requested_example
+
+        Read back after the write, so a week item that snapped back to the
+        same week or a refused week move counts nothing. ``existing`` was read
+        from the database just before the save, so a stale in-memory copy of
+        the item cannot make a move out of nothing. A first date, a cleared
+        date and an app-made move (``count`` False) are not counted, but a
+        first date is still remembered.
+        """
+        row = self.db.conn.execute(
+            "SELECT start_date, put_off_count, first_start_date"
+            " FROM action_items WHERE id = ?",
+            (item.id,),
+        ).fetchone()
+        if row is None:
+            return
+        times, first = row["put_off_count"], row["first_start_date"]
+        before = existing.start_date if existing else None
+        after = row["start_date"]
+        new_times = times + 1 if (count and before and after and before != after) else times
+        new_first = first or after
+        if (new_times, new_first) != (times, first):
+            self.db.conn.execute(
+                "UPDATE action_items SET put_off_count = ?, first_start_date = ?"
+                " WHERE id = ?",
+                (new_times, new_first, item.id),
+            )
+        item.put_off_count, item.first_start_date = new_times, new_first
 
     def _sync_week_action_range(self, item: ActionItem, previous_dates) -> None:
         """WAS-M1 — carry a week item's *move* to its week action and siblings.
@@ -757,7 +808,8 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
                 self._normalize_week_item_group(item)
                 item.update_priority_score()
                 item.updated_at = datetime.now().isoformat()
-                moved = self._save_action_item(item, self.get_action_item(item_id))
+                moved = self._save_action_item(
+                    item, self.get_action_item(item_id), count_put_off=False)
                 self._record_completion_refile(item_id, before, item)
                 return moved
 
@@ -3100,6 +3152,9 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
             is_habit=is_habit,
             percent_complete=percent_complete,
             today_pin_rank=today_pin_rank,
+            put_off_count=row["put_off_count"] if "put_off_count" in row.keys() else 0,
+            first_start_date=(
+                row["first_start_date"] if "first_start_date" in row.keys() else None),
             created_at=row["created_at"],
             updated_at=row["updated_at"]
         )
