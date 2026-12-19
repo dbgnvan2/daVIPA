@@ -1318,6 +1318,18 @@ Action Plan (top left):
   on the Priority tab; echoed here so the whole scheduling picture is visible at once.
 - **Work Block** — What: The time-box to schedule on the calendar (90, 60, or 30 minutes).
   Why: A ready duration for the calendar button.
+- **Put off** — What: How many times the Start Date has been changed, and how many
+  calendar days it now sits from the first Start Date — for example `3 times, 14 days`,
+  or `Never`. Read-only. Every Start Date change you make counts, from any screen:
+  inline edit, Push, drag-and-drop, the editor's Save, and bulk edit. Moving it earlier
+  counts too, and makes the days smaller (they can go below zero). Not counted: giving
+  an undated item its first date, clearing the date, a Weekly Tactic that stays in the
+  same week, and moves the app makes itself (re-filing on completion, a Google Calendar
+  import, the start-up repair, other week items moved with one you moved). A duplicate
+  or a repeat starts at `Never`. Why: See which tasks keep getting put off, and by how
+  much. Changes made before this row existed were filled in once from the recorded
+  reschedule history, which never recorded the editor's Save or bulk edit, so a count
+  that goes back that far can be lower than the real one.
 
 Tabs:
 

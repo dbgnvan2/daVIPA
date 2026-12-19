@@ -1,6 +1,6 @@
 # Spec and plan: put-off count on an Action Item (POC)
 
-Status: **awaiting approval**. No code is written.
+Approved 2026-12-18 with POC-D1 to POC-D3 as recommended. Built; coverage is in `docs/spec_coverage.md`.
 
 ## What was asked
 
@@ -76,9 +76,9 @@ changes without saying so.
 
 ## Acceptance criteria
 
-Tests go in a new file `test_put_off_count.py` under the tests folder, except
-POC-M3, which goes in `test_put_off_count_editor.py`. Every `DatabaseManager`
-takes a `tmp_path` database. Test names below are planned, not yet written.
+Tests are in `tests/test_put_off_count.py`, except
+POC-M3, which is in `tests/test_put_off_count_editor.py`. Every `DatabaseManager`
+takes a `tmp_path` database.
 
 ### POC-M1 — columns and migration
 

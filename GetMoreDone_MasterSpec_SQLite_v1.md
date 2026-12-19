@@ -162,6 +162,8 @@ CREATE TABLE IF NOT EXISTS action_items (
 
   start_date        TEXT,                        -- YYYY-MM-DD
   due_date          TEXT,                        -- YYYY-MM-DD
+  put_off_count     INTEGER NOT NULL DEFAULT 0,  -- times start_date changed (POC)
+  first_start_date  TEXT,                        -- first start_date held; set once (POC)
 
   importance        INTEGER,                     -- defaultable
   urgency           INTEGER,

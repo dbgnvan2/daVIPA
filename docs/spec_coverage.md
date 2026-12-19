@@ -3061,3 +3061,39 @@ a criterion of the second round, which an earlier version of this file did
 claim. It drives the orphan-event sentence through the real worker, poll and
 opener chain, and it passes with every second-round change reverted — so it is
 coverage of **GCH-M3.7**, carried forward, and not of the round that added it.
+
+# Spec Coverage — Put-off count (2026-12-18)
+
+Spec: `docs/spec_2026-12-18_put_off_count.md`. Tests are
+`tests/test_put_off_count.py` (M1, M2) and `tests/test_put_off_count_editor.py`
+(M3). Every row's test was proved able to fail by breaking the line it names.
+
+| ID | Criterion | Status | Test |
+|---|---|---|---|
+| **POC-M1.1** | both columns on a new database, with their types | done | `tests/test_put_off_count.py::test_pocm11_new_database_has_both_columns` |
+| **POC-M1.2** | migration adds them and changes no other column | done | `tests/test_put_off_count.py::test_pocm12_migration_adds_columns_and_leaves_rows_alone` |
+| **POC-M1.3** | backfill counts history and takes the earliest `from_start` | done | `tests/test_put_off_count.py::test_pocm13_backfill_counts_history_and_takes_the_earliest_start` |
+| **POC-M1.4** | system, null and unchanged rows are skipped | done | `tests/test_put_off_count.py::test_pocm14_backfill_skips_system_null_and_unchanged_rows` |
+| **POC-M1.5** | no history: count 0, first date is the current start | done | `tests/test_put_off_count.py::test_pocm15_backfill_without_history_uses_the_current_start` |
+| **POC-M1.6** | the backfill runs once, and a failed one is retried | done | `tests/test_put_off_count.py::test_pocm16_reopening_does_not_backfill_again`, `tests/test_put_off_count.py::test_pocm16_a_failed_backfill_is_retried_on_the_next_open` |
+| **POC-M1.7** | the backfill logs N of M | done | `tests/test_put_off_count.py::test_pocm17_backfill_logs_n_of_m` |
+| **POC-M2.1** | a new item starts at 0 | done | `tests/test_put_off_count.py::test_pocm21_a_new_item_starts_at_zero` |
+| **POC-M2.2** | the user's example reads (1, 4), (2, 9), (3, 14) | done | `tests/test_put_off_count.py::test_pocm22_the_requested_example` |
+| **POC-M2.3** | the editor's and bulk edit's paths count | done | `tests/test_put_off_count.py::test_pocm23_editor_and_bulk_paths_count_too` |
+| **POC-M2.4** | a save that leaves Start alone counts nothing | done | `tests/test_put_off_count.py::test_pocm24_an_unrelated_save_counts_nothing` |
+| **POC-M2.5** | first date and clearing are not changes | done | `tests/test_put_off_count.py::test_pocm25_first_date_and_clear_are_not_changes` |
+| **POC-M2.6** | an earlier move counts and lowers days | done | `tests/test_put_off_count.py::test_pocm26_an_earlier_move_counts_and_shortens_days` |
+| **POC-M2.7** | a stale copy cannot reset the counter | done | `tests/test_put_off_count.py::test_pocm27_a_stale_copy_cannot_reset_the_counter` |
+| **POC-M2.8** | a week snap-back or refused week counts nothing | done | `tests/test_put_off_count.py::test_pocm28_a_snap_back_or_refused_week_counts_nothing` |
+| **POC-M2.9** | completion re-file and Calendar import count nothing | done | `tests/test_put_off_count.py::test_pocm29_app_made_moves_are_not_counted`, `tests/test_put_off_count.py::test_pocm29_the_importer_passes_the_opt_out` |
+| **POC-M2.10** | a duplicate, or any new item built from a counted one, starts at 0 | done | `tests/test_put_off_count.py::test_pocm210_a_duplicate_starts_at_zero` |
+| **POC-M2.11** | days is derived from the two dates | done | `tests/test_put_off_count.py::test_pocm211_days_is_derived_from_the_two_dates` |
+| **POC-M3.1** | Put off is the new last row; the other five stay | done | `tests/test_put_off_count_editor.py::test_pocm31_the_plan_panel_gains_a_row_and_loses_none` |
+| **POC-M3.2** | the row's wording, on open and after Save | done | `tests/test_put_off_count_editor.py::test_pocm32_the_row_wording`, `tests/test_put_off_count_editor.py::test_pocm32_the_editor_shows_the_items_count`, `tests/test_put_off_count_editor.py::test_pocm32_a_new_item_reads_never`, `tests/test_put_off_count_editor.py::test_pocm32_save_refreshes_the_row` |
+| **POC-M3.3** | the row is a label, not an entry | done | `tests/test_put_off_count_editor.py::test_pocm33_the_row_is_read_only` |
+| **POC-M4.1** | User Guide describes the row and its rules | done | `docs/USER_GUIDE.md` (Action Plan, **Put off**), read in review |
+| **POC-M4.2** | master spec lists the two columns | done | `GetMoreDone_MasterSpec_SQLite_v1.md` (action_items), read in review |
+| **POC-M4.3** | this table | done | this file |
+
+The next occurrence of a recurring item is not tested on its own: it is a new
+`ActionItem` through `create_action_item`, the path POC-M2.10 covers.
