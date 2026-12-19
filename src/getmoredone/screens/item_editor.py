@@ -277,9 +277,9 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         # Action Plan — where this item sits in the plan. Project and Wk Tactic
         # are set through the "Set Project" / "Set Wk Tactic" buttons, so they
         # are read-only labels; only the original-week stamp is typed.
-        # Layout, as the user asked on 2026-12-19: a label/value pair on each
-        # side of the first two rows (Put off | Orig. Week, Depth | Work Block),
-        # then Project and Wk Tactic across the full width. No heading, and no
+        # Layout, as the user asked on 2026-12-19: Orig. Week, then Depth |
+        # Work Block side by side, then Project and Wk Tactic across the full
+        # width. Put off moved to the Dates tab, under Orig Due. No heading, and no
         # Parent line -- Show Related and Set Parent cover the parent.
         # Spec:  docs/unused-docs/implementation_plan_2026-08-19_item_editor_project_link.md#pl9
         # Tests: tests/test_item_editor_layout.py
@@ -302,24 +302,15 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
                        sticky="ew", padx=(0, 10), pady=pady)
             return label
 
-        # POC-M3 -- how often the Start Date changed and how far it has moved
-        # from the first one. A label: the count is kept by the save path and
-        # is not the user's to type.
-        # Spec:  docs/spec_2026-12-18_put_off_count.md
-        # Tests: tests/test_put_off_count_editor.py
-        plan_label("Put off:", 0, 0, pady=(8, 2))
-        self.put_off_label = plan_value(put_off_text(0, 0), 0, 1, pady=(8, 2))
-        self._refresh_put_off_display(getattr(self, "item", None))
-
         # WT-M3.A.3 — the original-week stamp, editable by hand (WT-D3).
-        plan_label("Orig. Week:", 0, 2, pady=(8, 2))
+        plan_label("Orig. Week:", 0, 0, pady=(8, 2))
         self.weekly_tactic_start_var = ctk.StringVar()
         self.weekly_tactic_start_entry = ctk.CTkEntry(
             plan_frame, width=120, textvariable=self.weekly_tactic_start_var,
             placeholder_text="YYYY-MM-DD",
         )
         self.weekly_tactic_start_entry.grid(
-            row=0, column=3, sticky="w", padx=(0, 10), pady=(8, 2))
+            row=0, column=1, sticky="w", padx=(0, 10), pady=(8, 2))
 
         # Depth and Work Block — editable here and on the Priority tab. Both
         # pick lists hold the same StringVar, so a choice in either shows in
@@ -607,6 +598,13 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             return caption_label, value
 
         _, self.original_due_date_label = info_row("Orig Due:", "-")
+        # POC-M3 -- how often the Start Date changed and how far it has moved
+        # from the first one. A label: the count is kept by the save path and
+        # is not the user's to type. Under Orig Due since 2026-12-19.
+        # Spec:  docs/spec_2026-12-18_put_off_count.md
+        # Tests: tests/test_put_off_count_editor.py
+        _, self.put_off_label = info_row("Put off:", put_off_text(0, 0))
+        self._refresh_put_off_display(getattr(self, "item", None))
         # Done shows only on a completed item; load puts it back (2026-12-19).
         self.completed_at_caption, self.completed_at_label = info_row("Done:", "-")
         self.completed_at_caption.grid_remove()

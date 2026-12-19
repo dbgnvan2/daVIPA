@@ -1305,21 +1305,8 @@ Main fields:
 - **Planned Minutes** is not shown in the editor. The item keeps its value: the Timer
   sets it, a new item takes it from Defaults, and Today and Stats show it.
 
-Action Plan (top left): Put off and Orig. Week side by side on the first row, Depth
-and Work Block on the second, then Project, then Wk Tactic.
-- **Put off** — What: How many times the Start Date has been changed, and how many
-  calendar days it now sits from the first Start Date — for example `3 times, 14 days`,
-  or `Never`. Read-only. Every Start Date change you make counts, from any screen:
-  inline edit, Push, drag-and-drop, the editor's Save, bulk edit, and
-  choosing a week with **Set Wk Tactic** (which moves the date into that week). Moving it earlier
-  counts too, and makes the days smaller (they can go below zero). Not counted: giving
-  an undated item its first date, clearing the date, a Weekly Tactic that stays in the
-  same week, and moves the app makes itself (re-filing on completion, a Google Calendar
-  import, the start-up repair, other week items moved with one you moved). A duplicate
-  or a repeat starts at `Never`. Why: See which tasks keep getting put off, and by how
-  much. Changes made before this row existed were filled in once from the recorded
-  reschedule history, which never recorded the editor's Save or bulk edit, so a count
-  that goes back that far can be lower than the real one.
+Action Plan (top left): Orig. Week on the first row, Depth and Work Block side by side
+on the second, then Project, then Wk Tactic.
 - **Orig. Week** — What: The week the item was originally meant to start. Why: A task pushed
   out repeatedly still shows where it began.
 - **Depth** — What: How much focus this task needs — Deep, Medium, or Shallow. Pick it
@@ -1348,6 +1335,19 @@ Dates:
   without opening the Priority tab.
 - **Orig Due** — What: The first due date the item had; it does not change when the due
   date moves. Why: See how far a deadline has slipped.
+- **Put off** — What: How many times the Start Date has been changed, and how many
+  calendar days it now sits from the first Start Date — for example `3 times, 14 days`,
+  or `Never`. Read-only. Every Start Date change you make counts, from any screen:
+  inline edit, Push, drag-and-drop, the editor's Save, bulk edit, and
+  choosing a week with **Set Wk Tactic** (which moves the date into that week). Moving it earlier
+  counts too, and makes the days smaller (they can go below zero). Not counted: giving
+  an undated item its first date, clearing the date, a Weekly Tactic that stays in the
+  same week, and moves the app makes itself (re-filing on completion, a Google Calendar
+  import, the start-up repair, other week items moved with one you moved). A duplicate
+  or a repeat starts at `Never`. Why: See which tasks keep getting put off, and by how
+  much. Changes made before this row existed were filled in once from the recorded
+  reschedule history, which never recorded the editor's Save or bulk edit, so a count
+  that goes back that far can be lower than the real one.
 - **Done** — What: When the item was completed. Shown only on a completed item. Why: A
   record of when it finished.
 
