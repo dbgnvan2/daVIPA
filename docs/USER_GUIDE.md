@@ -1338,8 +1338,11 @@ Dates:
 - **Start Date** — What: When work should start. Why: Schedule intentionally.
 - **Due Date** — What: Deadline. Why: Keep commitments visible.
 - **Today / -1 / +1 / Clear** — What: Quick date controls. Why: Fast scheduling.
-- **Is Meeting** — What: Meeting flag. Why: Track meeting tasks and calendar links.
-- **Meeting Time** — What: Auto-filled from Calendar events. Why: Keep meeting time visible.
+- **Meeting** — What: The start of the Google Calendar event made for this item with
+  **Manage Calendar Event**, or `Not scheduled`. Why: Keep meeting time visible.
+- **Orig Due** — What: The first due date the item had; it does not change when the due
+  date moves. Why: See how far a deadline has slipped.
+- **Done** — What: When the item was completed, or `-`. Why: A record of when it finished.
 
 Priority:
 - **Importance, Urgency, Effort-Cost, Value** — What: Priority factors. Why: Compute priority score and compare items.
@@ -1576,9 +1579,8 @@ force-quit.
 
 **Cancel stays available while a create is running**, and it does not abandon
 the event: if Google has already accepted it, the link is still written, and
-the item editor behind the dialog updates itself — the Scheduled Meeting box
-and the meeting time catch up on their own when the create lands, so a later
-Save does not undo them.
+the item editor behind the dialog updates itself — the meeting time catches
+up on its own when the create lands, so a later Save does not undo it.
 
 Two other things the dialog will tell you:
 

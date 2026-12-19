@@ -535,26 +535,33 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
         self.due_date_entry.bind("<FocusOut>", lambda e: self.validate_due_date_on_edit())
         r += 1
 
-        # Is Meeting
+        # The item's is_meeting flag. Its Scheduled Meeting checkbox was removed
+        # on 2026-12-19: nothing in the app reads the flag. The variable stays
+        # as the editor's copy of the stored value, set on load and by a landed
+        # calendar create, so a Save carries it through instead of clearing it
+        # (GCH-M3.8).
+        # Tests: tests/test_item_editor_calendar_landing.py
         self.is_meeting_var = ctk.BooleanVar()
-        ctk.CTkCheckBox(tab, text="Scheduled Meeting", variable=self.is_meeting_var).grid(row=r, column=0, columnspan=2, sticky="w", padx=10, pady=5)
-        r += 1
 
         # Calendar Button
         ctk.CTkButton(tab, text="📅 Manage Calendar Event", command=self.create_calendar_event, **button_style("secondary")).grid(row=r, column=0, columnspan=2, sticky="ew", padx=10, pady=5)
         r += 1
 
-        # Info labels
-        self.meeting_time_label = ctk.CTkLabel(tab, text="Not scheduled", font=ctk.CTkFont(size=11))
-        self.meeting_time_label.grid(row=r, column=0, columnspan=2, sticky="w", padx=10)
-        r += 1
-        
-        self.original_due_date_label = ctk.CTkLabel(tab, text="Orig Due: -", font=ctk.CTkFont(size=11))
-        self.original_due_date_label.grid(row=r, column=0, columnspan=2, sticky="w", padx=10)
-        r += 1
-        
-        self.completed_at_label = ctk.CTkLabel(tab, text="Done: -", font=ctk.CTkFont(size=11))
-        self.completed_at_label.grid(row=r, column=0, columnspan=2, sticky="w", padx=10)
+        # Read-only info: a caption in column 0, the value in column 1 under
+        # the date boxes. Load sets only the value, so the caption stays.
+        # Tests: tests/test_item_editor_layout.py::test_dates_tab_info_lines_have_captions
+        def info_row(caption, initial):
+            nonlocal r
+            ctk.CTkLabel(tab, text=caption, font=ctk.CTkFont(size=11)).grid(
+                row=r, column=0, sticky="w", padx=10)
+            value = ctk.CTkLabel(tab, text=initial, font=ctk.CTkFont(size=11))
+            value.grid(row=r, column=1, sticky="w", padx=7)
+            r += 1
+            return value
+
+        self.meeting_time_label = info_row("Meeting:", "Not scheduled")
+        self.original_due_date_label = info_row("Orig Due:", "-")
+        self.completed_at_label = info_row("Done:", "-")
 
     def _setup_priority_tab(self, tab):
         tab.grid_columnconfigure(1, weight=1)
