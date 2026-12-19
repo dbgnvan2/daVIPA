@@ -362,7 +362,10 @@ would bypass the feature (WT-F12, P25).
   - **WT-M6.A.2** — Shows the linked tactic's title, or an explicit "(none)".
     → `::test_wt_m6a2_org_tab_shows_current_tactic_or_none`
   - **WT-M6.A.3** — Editing the stamp widget and saving reaches `update_action_item` with
-    that value (boundary intercepted).
+    that value (boundary intercepted). *Withdrawn in the editor 2026-12-19: Orig. Week is
+    a read-only line on the Dates tab and a save carries the stored stamp through
+    (`tests/test_item_editor_project_link.py::test_orig_week_survives_an_editor_save`).
+    The database layer still accepts a changed stamp (WT-M3.A.3).*
     → `::test_wt_m6a3_manual_stamp_edit_reaches_db_layer`
   - **WT-M6.A.4** — The picker's hardcoded ±3-week window (WT-F14) is replaced by the same
     month/all-weeks filtering the dialog already offers, so any week is reachable.

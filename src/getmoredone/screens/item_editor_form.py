@@ -16,7 +16,7 @@ is genuinely their own — ``save_item`` also updates an existing row, and
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from typing import Optional
 
 from ..models import ActionItem, SchedulingOptions
@@ -80,20 +80,9 @@ class ItemEditorFormMixin:
         item.depth = self.depth_var.get().strip() or None
         item.work_block = SchedulingOptions.parse_work_block(self.work_block_var.get())
 
-        # WT-M6.A.3 — the hand-edited original-week stamp (WT-D3). Blank clears
-        # it; anything unparseable is left as it was rather than writing a date
-        # the user did not mean.
-        stamp = self.weekly_tactic_start_var.get().strip()
-        if stamp:
-            try:
-                date.fromisoformat(stamp)
-                item.weekly_tactic_start_date = stamp
-            except ValueError:
-                self._warn(
-                    "[save] ignoring unparseable weekly_tactic_start_date %r", stamp
-                )
-        else:
-            item.weekly_tactic_start_date = None
+        # The original-week stamp is not a form field since 2026-12-19: it is
+        # set by the linking code and shown read-only, so ``item`` keeps
+        # whatever the row holds.
 
         return item
 
@@ -172,9 +161,3 @@ class ItemEditorFormMixin:
             # re-read rather than keep a stale in-memory copy.
             self.item = self.db_manager.get_action_item(item.id) or self.item
         self.refresh_project_display()
-
-    def _warn(self, message: str, *args) -> None:
-        """Log a warning if this editor has a logger; never fail the save for it."""
-        logger = getattr(self, "logger", None)
-        if logger is not None:
-            logger.warning(message, *args)

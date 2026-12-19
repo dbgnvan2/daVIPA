@@ -276,10 +276,10 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
 
         # Action Plan — where this item sits in the plan. Project and Wk Tactic
         # are set through the "Set Project" / "Set Wk Tactic" buttons, so they
-        # are read-only labels; only the original-week stamp is typed.
-        # Layout, as the user asked on 2026-12-19: Orig. Week, then Depth |
-        # Work Block side by side, then Project and Wk Tactic across the full
-        # width. Put off moved to the Dates tab, under Orig Due. No heading, and no
+        # are read-only labels.
+        # Layout, as the user asked on 2026-12-19: Depth | Work Block side by
+        # side, then Project and Wk Tactic across the full width. Orig. Week
+        # and Put off are read-only lines on the Dates tab, under Orig Due. No heading, and no
         # Parent line -- Show Related and Set Parent cover the parent.
         # Spec:  docs/unused-docs/implementation_plan_2026-08-19_item_editor_project_link.md#pl9
         # Tests: tests/test_item_editor_layout.py
@@ -302,39 +302,29 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
                        sticky="ew", padx=(0, 10), pady=pady)
             return label
 
-        # WT-M3.A.3 — the original-week stamp, editable by hand (WT-D3).
-        plan_label("Orig. Week:", 0, 0, pady=(8, 2))
-        self.weekly_tactic_start_var = ctk.StringVar()
-        self.weekly_tactic_start_entry = ctk.CTkEntry(
-            plan_frame, width=120, textvariable=self.weekly_tactic_start_var,
-            placeholder_text="YYYY-MM-DD",
-        )
-        self.weekly_tactic_start_entry.grid(
-            row=0, column=1, sticky="w", padx=(0, 10), pady=(8, 2))
-
         # Depth and Work Block — editable here and on the Priority tab. Both
         # pick lists hold the same StringVar, so a choice in either shows in
         # the other and the save path reads one value (2026-12-19).
         # Tests: tests/test_depth_work_block.py
         self.depth_var = ctk.StringVar()
         self.work_block_var = ctk.StringVar()
-        plan_label("Depth:", 1, 0)
+        plan_label("Depth:", 0, 0, pady=(8, 2))
         self.plan_depth_combo = ctk.CTkComboBox(
             plan_frame, values=SchedulingOptions.DEPTH, variable=self.depth_var,
             width=120, **combo_box_style())
-        self.plan_depth_combo.grid(row=1, column=1, sticky="w", padx=(0, 10), pady=2)
-        plan_label("Work Block:", 1, 2)
+        self.plan_depth_combo.grid(row=0, column=1, sticky="w", padx=(0, 10), pady=(8, 2))
+        plan_label("Work Block:", 0, 2, pady=(8, 2))
         self.plan_work_block_combo = ctk.CTkComboBox(
             plan_frame, values=self.WORK_BLOCK_CHOICES,
             variable=self.work_block_var, width=120, **combo_box_style())
         self.plan_work_block_combo.grid(
-            row=1, column=3, sticky="w", padx=(0, 10), pady=2)
+            row=0, column=3, sticky="w", padx=(0, 10), pady=(8, 2))
 
-        plan_label("Project:", 2, 0)
-        self.project_label = plan_value(self.NO_PROJECT_TEXT, 2, 1, columnspan=3)
-        plan_label("Wk Tactic:", 3, 0, pady=(2, 8))
+        plan_label("Project:", 1, 0)
+        self.project_label = plan_value(self.NO_PROJECT_TEXT, 1, 1, columnspan=3)
+        plan_label("Wk Tactic:", 2, 0, pady=(2, 8))
         self.weekly_tactic_label = plan_value(
-            self.NO_TACTIC_TEXT, 3, 1, columnspan=3, pady=(2, 8))
+            self.NO_TACTIC_TEXT, 2, 1, columnspan=3, pady=(2, 8))
         row_l += 1
 
         self.refresh_weekly_tactic_display()
@@ -598,6 +588,12 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             return caption_label, value
 
         _, self.original_due_date_label = info_row("Orig Due:", "-")
+        # WT-M3.A — the original-week stamp, set from the Weekly Tactic the
+        # first time the item is filed under one and never moved after. Read-
+        # only since 2026-12-19 (it was hand-editable, WT-D3); a save carries
+        # the stored value through.
+        # Tests: tests/test_put_off_count_editor.py::test_orig_week_is_a_read_only_dates_line
+        _, self.orig_week_label = info_row("Orig. Week:", "-")
         # POC-M3 -- how often the Start Date changed and how far it has moved
         # from the first one. A label: the count is kept by the save path and
         # is not the user's to type. Under Orig Due since 2026-12-19.
@@ -1107,8 +1103,7 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             self.work_block_var.set(SchedulingOptions.format_work_block(self.item.work_block))
 
         # WT-M6.A — the Weekly Tactic display and its original-week stamp.
-        if self.item.weekly_tactic_start_date:
-            self.weekly_tactic_start_var.set(self.item.weekly_tactic_start_date)
+        self._refresh_orig_week_display(self.item)
         self.refresh_weekly_tactic_display()
         self.refresh_project_display()
 
@@ -1500,6 +1495,10 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
 
             # POC-M3 -- the save brought the count on ``item`` up to date.
             self._refresh_put_off_display(item)
+            # Filing under a tactic stamps the week in the linking code, on
+            # the row rather than on ``item``, so read it back.
+            self._refresh_orig_week_display(
+                self.db_manager.get_action_item(item.id) or item)
 
             # Clear error message on successful save
             self.error_label.configure(text="✓ Saved")
@@ -1792,8 +1791,13 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             label.configure(font=ctk.CTkFont(
                 size=11, weight="bold" if index == chosen else "normal"))
 
+    def _refresh_orig_week_display(self, item) -> None:
+        """Show ``item``'s original-week stamp, or ``-``."""
+        stamp = item.weekly_tactic_start_date if item else None
+        self.orig_week_label.configure(text=stamp or "-")
+
     def _refresh_put_off_display(self, item) -> None:
-        """Show ``item``'s put-off count on the Action Plan block."""
+        """Show ``item``'s put-off count on the Dates tab."""
         if item is None:
             self.put_off_label.configure(text=put_off_text(0, 0))
         else:

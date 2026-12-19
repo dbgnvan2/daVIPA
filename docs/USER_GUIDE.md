@@ -1305,10 +1305,7 @@ Main fields:
 - **Planned Minutes** is not shown in the editor. The item keeps its value: the Timer
   sets it, a new item takes it from Defaults, and Today and Stats show it.
 
-Action Plan (top left): Orig. Week on the first row, Depth and Work Block side by side
-on the second, then Project, then Wk Tactic.
-- **Orig. Week** — What: The week the item was originally meant to start. Why: A task pushed
-  out repeatedly still shows where it began.
+Action Plan (top left): Depth and Work Block side by side, then Project, then Wk Tactic.
 - **Depth** — What: How much focus this task needs — Deep, Medium, or Shallow. Pick it
   here or on the Priority tab; both show the same value. Why: The whole scheduling
   picture is visible at once.
@@ -1335,6 +1332,10 @@ Dates:
   without opening the Priority tab.
 - **Orig Due** — What: The first due date the item had; it does not change when the due
   date moves. Why: See how far a deadline has slipped.
+- **Orig. Week** — What: The week the item was first filed under a Weekly Tactic. Set
+  automatically the first time you choose a Wk Tactic, and never changed after, even when
+  the item moves to another week. Read-only. Why: A task pushed out repeatedly still shows
+  where it began.
 - **Put off** — What: How many times the Start Date has been changed, and how many
   calendar days it now sits from the first Start Date — for example `3 times, 14 days`,
   or `Never`. Read-only. Every Start Date change you make counts, from any screen:
