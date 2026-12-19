@@ -31,7 +31,9 @@ for path in (ROOT, ROOT / "src"):
 # Keep the test suite out of the user's real application data directory.
 # ---------------------------------------------------------------------------
 
+import gc
 import logging
+import threading
 import weakref
 
 import pytest
@@ -852,10 +854,102 @@ def _destroy_windows_left_behind_by_this_test():
     what stops a pre-existing window being collected and its identity reused.
     """
     before = set(_LIVE_WINDOWS)
+    started = _hold_thread_targets()
     try:
         yield
     finally:
+        _release_thread_targets(started)
         destroy_windows_created_since(before)
+        # The windows just destroyed are garbage now; collect them here, on
+        # the Tk thread, because automatic collection is off for the run
+        # (``_no_collection_on_a_worker_thread`` below).
+        gc.collect()
+
+
+# Targets of threads still running when their test ended, kept for the rest of
+# the run rather than released, for the reason in ``_hold_thread_targets``.
+_UNFINISHED_THREAD_TARGETS = []
+
+
+def _hold_thread_targets():
+    """GC-T2 — a worker thread never drops the last reference to a widget.
+
+    Purpose: the second half of GC-T1. ``Thread.run`` ends with ``del
+             self._target`` on the worker. A Plan or calendar worker's target
+             is a closure over its screen, so when the test has already let
+             go of the screen, that ``del`` frees the screen and its Tcl
+             objects by reference counting, on the worker -- which turning
+             the collector off does not prevent.
+    Tests:   tests/test_gc_on_tk_thread.py
+
+    Every thread started during the test has its target, args and kwargs
+    held in the returned list, so the worker's ``del`` is never the last
+    reference. ``_release_thread_targets`` lets them go on the Tk thread.
+    """
+    original_start = threading.Thread.start
+    started = [original_start]
+
+    def start(thread):
+        started.append(
+            (thread, getattr(thread, "_target", None),
+             getattr(thread, "_args", None), getattr(thread, "_kwargs", None))
+        )
+        return original_start(thread)
+
+    threading.Thread.start = start
+    return started
+
+
+def _release_thread_targets(started):
+    """Restore ``Thread.start``, wait for the test's threads, drop their targets.
+
+    A thread still running after the wait keeps its target for the rest of
+    the run (``_UNFINISHED_THREAD_TARGETS``): releasing it here would put the
+    last reference back on the worker.
+    """
+    threading.Thread.start = started[0]
+    for held in started[1:]:
+        thread = held[0]
+        if thread.ident is not None:
+            thread.join(timeout=5)
+        if thread.is_alive():
+            _UNFINISHED_THREAD_TARGETS.append(held)
+    started.clear()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_collection_on_a_worker_thread():
+    """GC-T1 — the cyclic collector never runs on a worker thread.
+
+    Purpose: stop the native crash (SIGSEGV or a Tcl_Panic abort inside
+             Tk_DestroyWindow or update) that failed 18 of 90 CI jobs,
+             measured 2026-12-19; 3 of 48 with GC-T1 and GC-T2.
+    Tests:   tests/test_gc_on_tk_thread.py
+
+    Automatic collection runs on whichever thread happens to allocate. When
+    that is a Plan or calendar worker, it finalizes the garbage left by
+    earlier tests' destroyed screens there: CustomTkinter fonts and
+    ``_tkinter`` Tcl_Obj wrappers, whose release calls into Tcl with no
+    thread check, while the Tk thread is inside Tcl with the GIL released.
+    That race corrupts Tcl/Tk's heap, and the crash surfaces later, in
+    whichever test next destroys a window. The ``gc.collect()`` each worker
+    runs before it starts covers only the garbage that exists at that
+    moment, not what the Tk thread makes while the worker runs.
+
+    With automatic collection off, the only collections are explicit ones
+    on the Tk thread: after every test (above) and in those workers' own
+    pre-start calls. ``gc.freeze()`` moves everything alive at the start of
+    the run (imports, collection) out of every later collection, which keeps
+    the per-test collection cheap.
+    """
+    gc.collect()
+    gc.freeze()
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.enable()
+        gc.unfreeze()
 
 
 # Setting this makes ``mapped_windows`` skip instead of mapping, for running
