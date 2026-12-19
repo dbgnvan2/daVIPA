@@ -470,7 +470,7 @@ def test_start_timer_opens_timer_after_successful_save(monkeypatch):
         vps_manager=vps,
         _on_timer_closed=closer,
         _current_timer_field_values=lambda: {
-            "description": "", "next_action": "", "planned_minutes": ""},
+            "description": "", "next_action": ""},
     )
     ItemEditorDialog.start_timer(dialog)
 
@@ -575,7 +575,6 @@ class _FakeWidget:
 def _reload_dialog(fresh, snapshot, current):
     desc = _FakeWidget(current["description"])
     nxt = _FakeWidget(current["next_action"])
-    pm = _FakeWidget(current["planned_minutes"])
     # RP-4.1: the timer's start dialog can write the deliverable, so it is one
     # of the fields the reload has to consider. Callers that predate it pass no
     # "deliverable" key and get an empty one.
@@ -587,13 +586,12 @@ def _reload_dialog(fresh, snapshot, current):
         description_text=desc,
         next_action_text=nxt,
         deliverable_entry=dlv,
-        planned_minutes_entry=pm,
+        planned_minutes_value=30,
         _pre_timer_field_values=snapshot,
         _current_timer_field_values=lambda: {
             "description": desc.get().strip(),
             "next_action": nxt.get().strip(),
             "deliverable": dlv.get().strip(),
-            "planned_minutes": pm.get().strip(),
         },
     )
     # TPO-M5 — the reload writes the two long fields through the text-panels
@@ -606,7 +604,7 @@ def _reload_dialog(fresh, snapshot, current):
     dialog._popout_alive = lambda popout: ItemEditorDialog._popout_alive(dialog, popout)
     dialog.refresh_text_popout = lambda field, value: ItemEditorDialog.refresh_text_popout(
         dialog, field, value)
-    return dialog, desc, nxt, pm
+    return dialog, desc, nxt
 
 
 def test_reload_refreshes_untouched_fields():
@@ -614,15 +612,15 @@ def test_reload_refreshes_untouched_fields():
     here; all reload (incl. planned_minutes, the P8/P12 revert fix)."""
     fresh = SimpleNamespace(
         description="notes from timer", next_action="do X", planned_minutes=60)
-    snap = {"description": "orig", "next_action": "orig na", "planned_minutes": "30"}
+    snap = {"description": "orig", "next_action": "orig na"}
     current = dict(snap)  # user left everything untouched -> current == snapshot
 
-    dialog, desc, nxt, pm = _reload_dialog(fresh, snap, current)
+    dialog, desc, nxt = _reload_dialog(fresh, snap, current)
     ItemEditorDialog._reload_editable_notes(dialog)
 
     assert desc.content == "notes from timer"
     assert nxt.content == "do X"
-    assert pm.content == "60"
+    assert dialog.planned_minutes_value == 60
     assert dialog.item is fresh
 
 
@@ -631,29 +629,28 @@ def test_reload_preserves_field_user_edited_during_timer():
     by the on-close reload; untouched fields still reload from the DB."""
     fresh = SimpleNamespace(
         description="timer note", next_action="timer na", planned_minutes=60)
-    snap = {"description": "orig", "next_action": "orig na", "planned_minutes": "30"}
-    # User edited description in the editor; left next_action / planned_minutes alone.
-    current = {"description": "MY LIVE EDIT",
-               "next_action": "orig na", "planned_minutes": "30"}
+    snap = {"description": "orig", "next_action": "orig na"}
+    # User edited description in the editor; left next_action alone.
+    current = {"description": "MY LIVE EDIT", "next_action": "orig na"}
 
-    dialog, desc, nxt, pm = _reload_dialog(fresh, snap, current)
+    dialog, desc, nxt = _reload_dialog(fresh, snap, current)
     ItemEditorDialog._reload_editable_notes(dialog)
 
     assert desc.content == "MY LIVE EDIT"   # in-flight edit preserved
     assert nxt.content == "timer na"        # untouched -> reloaded
-    assert pm.content == "60"               # untouched -> reloaded
+    assert dialog.planned_minutes_value == 60  # not editable here -> reloaded
 
 
 def test_reload_handles_none_planned_minutes():
-    """A cleared planned_minutes should blank the entry, not insert 'None'."""
+    """A planned_minutes the timer cleared is cleared here too."""
     fresh = SimpleNamespace(description=None, next_action=None, planned_minutes=None)
-    snap = {"description": "", "next_action": "", "planned_minutes": "30"}
+    snap = {"description": "", "next_action": ""}
     current = dict(snap)
 
-    dialog, desc, nxt, pm = _reload_dialog(fresh, snap, current)
+    dialog, desc, nxt = _reload_dialog(fresh, snap, current)
     ItemEditorDialog._reload_editable_notes(dialog)
 
-    assert pm.content == ""              # blanked, never the string "None"
+    assert dialog.planned_minutes_value is None
 
 
 # --- save_item() bool return gates close / reopen / duplicate (validation errors) ---

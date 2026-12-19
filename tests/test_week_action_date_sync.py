@@ -82,7 +82,7 @@ def _editor_stub(manager, item, texts, start, due):
         is_meeting_var=SimpleNamespace(get=lambda: False),
         importance_var=_entry(""), urgency_var=_entry(""), size_var=_entry(""),
         value_var=_entry(""), group_var=_entry(""), category_var=_entry(""),
-        planned_minutes_entry=_entry(""), depth_var=_entry(""),
+        planned_minutes_value=None, depth_var=_entry(""),
         work_block_var=_entry(""), weekly_tactic_start_var=_entry(""),
         week_action_id=item.week_action_id, pending_weekly_tactic_id=None,
         segment_description_id=None, _follow_chosen_tactic=False,

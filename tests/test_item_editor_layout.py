@@ -94,6 +94,17 @@ def test_pl9_action_plan_block_holds_project_and_tactic(root, mock_db):
     assert "Wk Tactic:" in labels
 
 
+def test_deliverable_sits_just_above_next_action(root, mock_db):
+    """Description, divider, Deliverable, Next Action (2026-12-19)."""
+    dialog = ItemEditorDialog(root, mock_db, item_id="test-item")
+
+    divider = _cell(dialog.text_split_handle)[0]
+    deliverable = _cell(dialog.deliverable_entry)[0]
+    next_action = _cell(dialog.next_action_text)[0]
+    assert divider < deliverable < next_action
+    assert next_action - deliverable == 2  # only the Next Action heading between
+
+
 def test_pl9_1_unlinked_item_shows_no_project(root, mock_db):
     dialog = ItemEditorDialog(root, mock_db, item_id="test-item")
     assert dialog.project_label.cget("text") == ItemEditorDialog.NO_PROJECT_TEXT

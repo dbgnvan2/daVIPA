@@ -50,7 +50,7 @@ def _stub(manager, item_id, item, texts):
         value_var=_entry(""),
         group_var=_entry(""),
         category_var=_entry(""),
-        planned_minutes_entry=_entry(""),
+        planned_minutes_value=None,
         depth_var=_entry(""),
         work_block_var=_entry(""),
         weekly_tactic_start_var=_entry(""),

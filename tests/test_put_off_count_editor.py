@@ -59,8 +59,8 @@ def test_pocm31_the_plan_panel_layout():
         # Each value sits just right of its label.
         assert _cell(dialog.put_off_label) == (0, 1)
         assert _cell(dialog.weekly_tactic_start_entry) == (0, 3)
-        assert _cell(dialog.depth_label) == (1, 1)
-        assert _cell(dialog.work_block_label) == (1, 3)
+        assert _cell(dialog.plan_depth_combo) == (1, 1)
+        assert _cell(dialog.plan_work_block_combo) == (1, 3)
         assert _cell(dialog.project_label) == (2, 1)
         assert _cell(dialog.weekly_tactic_label) == (3, 1)
     finally:

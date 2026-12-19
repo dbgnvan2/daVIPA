@@ -181,7 +181,7 @@ def _stamp_stub(value):
         value_var=entry(""),
         group_var=entry(""),
         category_var=entry(""),
-        planned_minutes_entry=entry(""),
+        planned_minutes_value=None,
         depth_var=entry(""),
         work_block_var=entry(""),
         weekly_tactic_start_var=entry(value),

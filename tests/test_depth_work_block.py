@@ -210,22 +210,23 @@ def test_priority_tab_holds_depth_work_block_and_calendar_button(root, mock_db):
     assert dialog.btn_schedule_calendar.cget("text") == "📅 Schedule on Calendar"
 
 
-def test_action_plan_block_echoes_depth_and_work_block(root, mock_db):
-    """The Action Plan block mirrors the Priority tab's two values."""
+def test_action_plan_block_edits_depth_and_work_block(root, mock_db):
+    """The Action Plan block has its own pick lists, sharing the Priority
+    tab's values: a choice made in one shows in the other (2026-12-19)."""
     dialog = ItemEditorDialog(root, mock_db, item_id="test-item")
 
-    assert dialog.depth_label.master is dialog.action_plan_frame
-    assert dialog.work_block_label.master is dialog.action_plan_frame
+    assert dialog.plan_depth_combo.master is dialog.action_plan_frame
+    assert dialog.plan_work_block_combo.master is dialog.action_plan_frame
+    assert list(dialog.plan_depth_combo.cget("values")) == list(SchedulingOptions.DEPTH)
+    assert list(dialog.plan_work_block_combo.cget("values")) == ["90 min", "60 min", "30 min"]
 
-    # Unset: explicit "(none)" placeholders, not blank.
-    assert dialog.depth_label.cget("text") == "(none)"
-    assert dialog.work_block_label.cget("text") == "(none)"
+    dialog.plan_depth_combo.set("Deep")
+    dialog.plan_work_block_combo.set("30 min")
+    assert dialog.depth_combo.get() == "Deep"
+    assert dialog.work_block_combo.get() == "30 min"
 
-    dialog.depth_var.set("Medium")
-    dialog.work_block_var.set("60 min")
-    dialog._refresh_scheduling_display()
-    assert dialog.depth_label.cget("text") == "Medium"
-    assert dialog.work_block_label.cget("text") == "60 min"
+    dialog.depth_combo.set("Shallow")
+    assert dialog.plan_depth_combo.get() == "Shallow"
 
 
 # --- calendar duration pre-fill --------------------------------------------

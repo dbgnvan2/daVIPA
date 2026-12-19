@@ -84,7 +84,7 @@ def _save_stub(manager, monkeypatch, item=None, project_choice=..., texts=None):
     stub.value_var = entry("")
     stub.group_var = entry("")
     stub.category_var = entry("")
-    stub.planned_minutes_entry = entry("")
+    stub.planned_minutes_value = None
     stub.depth_var = entry("")
     stub.work_block_var = entry("")
     stub.weekly_tactic_start_var = entry("")

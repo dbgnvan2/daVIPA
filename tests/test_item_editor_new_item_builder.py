@@ -56,7 +56,7 @@ def _fill(dialog, board_id=None, tactic_id=None):
     dialog.value_var.set("XL (16)")
     dialog.group_var.set("Group A")
     dialog.category_var.set("Category B")
-    dialog.planned_minutes_entry.insert(0, "45")
+    dialog.planned_minutes_value = 45
     dialog.weekly_tactic_start_var.set("2026-01-05")
     if tactic_id:
         dialog.pending_weekly_tactic_id = tactic_id
@@ -222,5 +222,49 @@ def test_rp41_a_blank_deliverable_is_stored_as_null_not_empty_string(tmp_path, r
             "SELECT deliverable FROM action_items WHERE title = 'Unscoped task'"
         ).fetchone()
         assert stored["deliverable"] is None
+    finally:
+        vps.db_manager.close()
+
+
+# --- Planned Minutes: no box in the editor since 2026-12-19 -----------------
+
+
+def test_planned_minutes_survives_an_editor_save(tmp_path, root):
+    """The editor has no Planned Minutes box, so saving must keep the value
+    the Timer or an earlier editor set, not write NULL over it."""
+    from src.getmoredone.models import ActionItem
+
+    vps = make_vps(tmp_path)
+    try:
+        manager = vps.db_manager
+        item = ActionItem(who="Self", title="Timed task", planned_minutes=45)
+        manager.create_action_item(item, apply_defaults=False)
+
+        dialog = ItemEditorDialog(root, manager, item_id=item.id, vps_manager=vps)
+        dialog.title_entry.insert("end", " (edited)")
+        assert dialog.save_item() is True, dialog.error_label.cget("text")
+
+        assert manager.get_action_item(item.id).planned_minutes == 45
+    finally:
+        vps.db_manager.close()
+
+
+def test_a_new_item_still_takes_planned_minutes_from_defaults(tmp_path, root):
+    from src.getmoredone.models import Defaults
+
+    vps = make_vps(tmp_path)
+    try:
+        manager = vps.db_manager
+        manager.save_defaults(Defaults(scope_type="system", planned_minutes=25))
+
+        dialog = ItemEditorDialog(root, manager, vps_manager=vps)
+        dialog.who_var.set("Self")
+        dialog.title_entry.insert(0, "Defaulted task")
+        assert dialog.save_item() is True, dialog.error_label.cget("text")
+
+        stored = manager.db.conn.execute(
+            "SELECT planned_minutes FROM action_items WHERE title = 'Defaulted task'"
+        ).fetchone()
+        assert stored["planned_minutes"] == 25
     finally:
         vps.db_manager.close()

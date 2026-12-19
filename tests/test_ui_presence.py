@@ -57,7 +57,8 @@ def test_item_editor_ui_elements_presence(mock_app, mock_db):
     # RP-4.1 — the reward protocol's scope field.
     # Spec: docs/spec_2026-08-23_dopamine_reward_protocol.md#41-deliverable-field-on-the-item-step-1--scope
     assert hasattr(dialog, "deliverable_entry"), "Missing Deliverable entry"
-    assert hasattr(dialog, "planned_minutes_entry"), "Missing Planned Minutes entry"
+    # Planned Minutes left the editor on 2026-12-19; the value is kept.
+    assert not hasattr(dialog, "planned_minutes_entry")
 
     # PL9 — the Action Plan block: where this item sits in the plan.
     assert hasattr(dialog, "action_plan_frame"), "Missing 'Action Plan' block"
