@@ -622,10 +622,8 @@ def _editor_stub(manager, item, **extra):
 def test_wtpm41_editor_shows_tactic_as_parent(tmp_path):
     """WTP-M4.1 — a week-filed item's parent line names its Weekly Tactic.
 
-    Asserted through ``parent_of`` and the title the editor would read, not
-    through a built widget: the editor resolves ``parent_of(self.item)`` and
-    renders ``f"Parent: {parent_item.title}"``, and
-    ``test_wtpm43_view_parent_button_opens_the_parent`` covers the binding.
+    Asserted through ``parent_of``, which Show Related reads. The editor's own
+    Parent line was removed on 2026-12-19.
     """
     vps = make_vps(tmp_path)
     try:
@@ -657,45 +655,6 @@ def test_wtpm42_editor_shows_nearer_parent(tmp_path):
         stored = vps.db_manager.get_action_item(nested.id)
 
         assert parent_of(stored) == outer.id
-    finally:
-        vps.close()
-
-
-def test_wtpm43_view_parent_button_opens_the_parent(tmp_path, monkeypatch):
-    """WTP-M4.3 — View Parent opens the parent in a second editor.
-
-    ``view_parent_item`` has existed since the hierarchy work and was bound to
-    nothing; this drives the method the new button calls, with the dialog class
-    replaced so no window is built. ``monkeypatch`` restores the module
-    attribute afterwards.
-    """
-    from src.getmoredone.screens import item_editor as editor_module
-
-    vps = make_vps(tmp_path)
-    try:
-        ape = seed_ape(vps)
-        tactic = make_week_item(vps, ape, title="W1 tactic")
-        child = make_daily_item(vps, title="Write the post",
-                                weekly_tactic_id=tactic.id)
-
-        # The real class is captured *before* the double replaces the module
-        # global, because ``view_parent_item`` resolves ``ItemEditorDialog``
-        # at call time — taking the reference afterwards would call the double
-        # and assert nothing.
-        from src.getmoredone.screens.item_editor import ItemEditorDialog
-
-        opened = []
-        monkeypatch.setattr(
-            editor_module, "ItemEditorDialog",
-            lambda master, db, item_id, **kw: opened.append(item_id),
-        )
-
-        stub = _editor_stub(vps.db_manager,
-                            vps.db_manager.get_action_item(child.id),
-                            master=None, destroy=lambda: None)
-        ItemEditorDialog.view_parent_item(stub, tactic.id)
-
-        assert opened == [tactic.id]
     finally:
         vps.close()
 
