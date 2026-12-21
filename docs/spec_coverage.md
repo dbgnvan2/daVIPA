@@ -3112,3 +3112,22 @@ files leave behind that damages Tk is not identified.
 | **GC-T1** | automatic collection is off for the run; each test's garbage is collected at its teardown, on the main thread | done | `conftest.py` (`_no_collection_on_a_worker_thread`, `_destroy_windows_left_behind_by_this_test`); `tests/test_gc_on_tk_thread.py::test_automatic_collection_is_off_while_tests_run`, `::test_a_worker_thread_allocating_does_not_collect`, `::test_garbage_left_by_a_test_is_collected_at_its_teardown` |
 | **GC-T2** | a thread's target and arguments are released on the main thread at teardown, never by the worker | done | `conftest.py` (`_hold_thread_targets`, `_release_thread_targets`); `tests/test_gc_on_tk_thread.py::test_a_finished_worker_releases_nothing_off_the_main_thread` |
 | **GC-T3** | CI runs the tests that start worker threads in a second process; the two processes together run every test | done | `.github/workflows/tests.yml`, `pytest.ini` (`worker_threads`); `tests/test_ci_contract.py::test_gct3_worker_threads_marker_covers_exactly_the_worker_files`, `::test_gct3_ci_runs_both_halves_of_the_split` |
+
+## WR — app workers never free a widget off the Tk thread (2026-12-21)
+
+GC-T guards the suite only. In the app, each calendar worker's target closed
+over its screen (or over a bound `self.calendar_client`), so `Thread.run`'s
+closing `del self._target` could drop the last path to a screen the user had
+left; and automatic collection could run on a worker and free a destroyed
+screen's cycles there. Both free Tk objects off the Tk thread.
+
+| ID | Criterion | Status | Evidence |
+|---|---|---|---|
+| **WR-1** | the Plan export, calendar-event create, commitments read and commitment edit run a module-level worker given plain values and a `WorkerResult`; nothing it holds reaches a widget | done | `src/getmoredone/screens/worker_result.py`; `tests/test_plan_screen_calendar_export.py::test_wr1_the_export_worker_reaches_no_widget`, `tests/test_calendar_dialog_worker.py::test_wr1_the_create_worker_reaches_no_widget`, `tests/test_plan_screen_commitments.py::test_wr1_the_read_worker_reaches_no_widget`, `tests/test_plan_screen_commitment_edits.py::test_wr1_the_edit_worker_reaches_no_widget` |
+| **WR-2** | the Settings Gmail and calendar imports make no Tk call from the worker, reach no widget, and a failure reaches the label | done | `src/getmoredone/screens/settings_integrations.py`; `tests/test_worker_release.py::test_wr2_a_failed_email_import_reaches_the_label`, `::test_wr2_a_calendar_import_reports_its_counts`, `::test_wr2_the_import_workers_reach_no_widget` |
+| **WR-3** | the app turns automatic collection off at start-up and collects on the Tk thread every `TK_GC_INTERVAL_MS` | done | `src/getmoredone/utils/tk_gc.py`, `app.main`; `tests/test_worker_release.py::test_wr3_the_app_collects_only_on_the_tk_thread`, `::test_wr3_main_starts_the_collection_before_the_loop` |
+
+No test shows a screen being freed on a worker before the fix: a screen keeps
+its child widgets as attributes, so it is always in a cycle, and with
+collection off (GC-T1) only the main thread frees it. The reach tests are the
+ones that fail on a regression.
