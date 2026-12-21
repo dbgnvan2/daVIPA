@@ -199,3 +199,46 @@ def test_wr3_main_starts_the_collection_before_the_loop(monkeypatch):
     app_module.main()
 
     assert order == [("gc", "_FakeApp"), "mainloop"]
+
+
+def test_wr1_a_create_worker_that_fails_at_once_gives_the_slot_back(monkeypatch):
+    """WR-1 sweep -- the worker's first step is inside the guarded block.
+
+    ``get_calendar_event_logger`` used to run before the ``try`` whose
+    ``finally`` releases the item's in-flight slot; a raise there held the slot
+    until restart, refusing every later create of that item.
+    """
+    from src.getmoredone.screens import calendar_dialog
+    from src.getmoredone.screens.worker_result import WorkerResult
+
+    def no_logger():
+        raise RuntimeError("no logger")
+
+    monkeypatch.setattr(calendar_dialog, "get_calendar_event_logger", no_logger)
+    released = []
+
+    with pytest.raises(AttributeError):  # the handler has no logger either
+        calendar_dialog._create_worker(
+            WorkerResult(), None, lambda: None, "x.db", 7,
+            lambda *a, **k: None, (), lambda path, item: released.append((path, item)),
+        )
+
+    assert released == [("x.db", 7)]
+
+
+def test_wr1_an_export_worker_that_fails_at_once_gives_the_day_back(monkeypatch):
+    """WR-1 sweep -- the same for the Plan export's first import."""
+    import sys
+
+    from src.getmoredone.screens import plan
+    from src.getmoredone.screens.worker_result import WorkerResult
+
+    monkeypatch.setitem(sys.modules, "src.getmoredone.google_calendar", None)
+    assert plan._claim_export("x.db", "2026-11-05")
+    try:
+        with pytest.raises((ImportError, NameError)):
+            plan._export_worker(WorkerResult(), "2026-11-05", lambda: None,
+                                "x.db", "primary", None)
+        assert plan._claim_export("x.db", "2026-11-05"), "the day was not given back"
+    finally:
+        plan._release_export("x.db", "2026-11-05")
