@@ -351,6 +351,7 @@ WORKER_THREAD_TEST_FILES = {
     "tests/test_plan_screen_commitment_edits.py",
     "tests/test_plan_screen_commitments.py",
     "tests/test_plan_screen_week.py",
+    "tests/test_worker_release.py",
 }
 
 

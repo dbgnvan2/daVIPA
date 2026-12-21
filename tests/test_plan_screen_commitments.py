@@ -460,3 +460,29 @@ def test_cipm34_an_ignored_meeting_before_the_day_is_listed_and_can_be_held_agai
     [line] = screen._strip_labels
     assert line.cget("text") == "(ignored) 07:00–07:30  Standup (outside the drawn day)"
     assert (line, "Standup") in bound
+
+
+def test_wr1_the_read_worker_reaches_no_widget(screen, monkeypatch):
+    """WR-1 -- nothing the worker drops when it ends can reach a widget.
+
+    Spec:  src/getmoredone/screens/worker_result.py
+    Tests: this test
+
+    ``Thread.run`` ends with ``del self._target, self._args, self._kwargs`` on
+    the worker. If the user has left the screen, a target that reaches it can
+    be the last reference, and the screen's Tk objects are then freed on the
+    worker. The thread is recorded rather than started, so this does not
+    depend on timing; the recorded target is then run here, which releases
+    the in-flight slot and shows the work still reports.
+    """
+    from src.getmoredone.screens import plan_commitments as pc_module
+    from tests.thread_refs import capture_threads, widgets_reachable_from
+
+    made = capture_threads(monkeypatch, pc_module)
+
+    assert screen.refresh_calendar() is True
+
+    assert len(made) == 1, "one read worker"
+    assert widgets_reachable_from(*made[0].held()) == []
+    made[0]._target()
+    assert screen._refresh_box.value is not None

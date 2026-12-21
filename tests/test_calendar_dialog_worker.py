@@ -28,6 +28,8 @@ from src.getmoredone.db_manager import DatabaseManager
 from src.getmoredone.models import ActionItem
 from src.getmoredone import calendar_item_events as cie
 from src.getmoredone.calendar_item_events import already_running_message
+from src.getmoredone.screens import calendar_dialog as calendar_dialog_module
+from tests.thread_refs import capture_threads, widgets_reachable_from
 from src.getmoredone.screens.calendar_dialog import (
     CalendarEventDialog,
     missing_credentials_message,
@@ -341,7 +343,7 @@ def test_gchm24_the_worker_touches_no_widget(root, db, connected, no_browser):
         dialog.create_event()
         dialog._create_thread.join(timeout=5)
 
-        assert dialog._create_result is not None, "the worker reported"
+        assert dialog._create_box.value is not None, "the worker reported"
         assert dialog.error_label.cget("text") == "Creating calendar event..."
         assert dialog.winfo_exists(), "only the poll may close the dialog"
         assert dialog.result is None
@@ -388,7 +390,7 @@ def test_gchm25_a_worker_that_vanishes_is_reported(root, db, connected):
     dialog = _open(root, db)
     try:
         dialog._create_running = True
-        dialog._create_result = None
+        dialog._create_box = None
         dialog._create_thread = threading.Thread(target=lambda: None)
         dialog._create_thread.start()
         dialog._create_thread.join(timeout=5)
@@ -431,21 +433,17 @@ def test_gchm25a_a_result_that_lands_between_the_two_reads_is_not_a_failure(
 
         landing = ItemEventOutcome(url="https://example.test/evt", event_id="e")
         reads = []
-        real_dict = dialog.__dict__
 
-        class _Late:
+        class _LateBox:
             """None on the first read, the outcome on the second."""
 
-            def __get__(self, obj, owner=None):
+            @property
+            def value(self):
                 reads.append(1)
                 return None if len(reads) == 1 else ("outcome", landing)
 
-        type(dialog)._create_result = _Late()
-        try:
-            dialog._poll_create()
-        finally:
-            del type(dialog)._create_result
-            real_dict.pop("_create_result", None)
+        dialog._create_box = _LateBox()
+        dialog._poll_create()
 
         assert dialog.result == "https://example.test/evt"
         assert "stopped without reporting" not in dialog.error_label.cget("text")
@@ -1060,3 +1058,32 @@ def test_gchm36d_a_refused_create_leaves_the_holders_slot_alone(
 
     assert second.error_label.cget("text") == already_running_message()
     assert getattr(second, "_create_thread", None) is None
+
+
+def test_wr1_the_create_worker_reaches_no_widget(root, db, connected, monkeypatch):
+    """WR-1 -- nothing the worker drops when it ends can reach a widget.
+
+    Spec:  src/getmoredone/screens/worker_result.py
+    Tests: this test
+
+    ``Thread.run`` ends with ``del self._target, self._args, self._kwargs`` on
+    the worker. If the user has left the screen, a target that reaches it can
+    be the last reference, and the screen's Tk objects are then freed on the
+    worker. The thread is recorded rather than started, so this does not
+    depend on timing; the recorded target is then run here, which releases
+    the in-flight slot and shows the work still reports.
+    """
+    made = capture_threads(monkeypatch, calendar_dialog_module)
+    dialog = _open(root, db)
+    dialog.calendar_client_factory = _FakeClient
+    try:
+        dialog.create_event()
+
+        assert len(made) == 1, "one create worker"
+        assert widgets_reachable_from(*made[0].held()) == []
+        made[0]._target()
+        kind, payload = dialog._create_box.value
+        assert kind == "outcome", payload
+    finally:
+        if dialog.winfo_exists():
+            dialog.destroy()

@@ -41,8 +41,10 @@ from src.getmoredone.db_manager import DatabaseManager
 from src.getmoredone.models import ActionItem, BlockType, TimeBlock
 from src.getmoredone.screens import plan as plan_module
 from src.getmoredone.screens.plan import PlanScreen
+from src.getmoredone.screens.worker_result import WorkerResult
 from src.getmoredone.theme import status_text_color
 from src.getmoredone.time_block_layout import DayBounds
+from tests.thread_refs import capture_threads, widgets_reachable_from
 
 # Run in a second pytest process in CI (.github/workflows/tests.yml): these
 # tests start worker threads, and with them in the main process the suite
@@ -349,7 +351,7 @@ def test_cem413_the_result_is_collected_by_a_callback_the_tk_thread_scheduled(
     )
     assert captured["started"] is True
     assert captured["daemon"] is True, "a non-daemon worker would hold the app open"
-    assert screen._export_result is None
+    assert screen._export_box.value is None
 
     def forbidden(*args, **kwargs):
         raise AssertionError("the worker called into Tk")
@@ -359,7 +361,7 @@ def test_cem413_the_result_is_collected_by_a_callback_the_tk_thread_scheduled(
 
     captured["target"]()
 
-    kind, payload = screen._export_result
+    kind, payload = screen._export_box.value
     assert kind == "outcome", f"the worker reported {kind}: {payload}"
     assert payload.created == 1
 
@@ -415,7 +417,7 @@ def test_cem414_a_worker_that_vanishes_still_gives_the_button_back(screen):
     is the worst way for the user to find out.
     """
     screen._export_running = True
-    screen._export_result = None
+    screen._export_box = None
     screen._export_thread = None
     screen.btn_export_calendar.configure(state="disabled")
 
@@ -549,7 +551,7 @@ def test_cem425_a_result_that_lands_between_the_two_reads_is_not_called_a_failur
     Spec:  docs/unused-docs/implementation_plan_2026-11-08_plan_calendar_export.md#ce-m42
     Tests: this test
 
-    The worker sets `_export_result` and then exits, so there is a window
+    The worker sets the result box and then exits, so there is a window
     between the poller's read of the attribute and its `is_alive()` check in
     which a successful export looks like a worker that died silently. Both
     cold review passes flagged the ordering. Driven here by a thread stub that
@@ -562,10 +564,10 @@ def test_cem425_a_result_that_lands_between_the_two_reads_is_not_called_a_failur
         """`is_alive()` is False, and the result appears as it is asked."""
 
         def is_alive(self):
-            screen._export_result = ("outcome", outcome)
+            screen._export_box.value = ("outcome", outcome)
             return False
 
-    screen._export_result = None
+    screen._export_box = WorkerResult()
     screen._export_thread = DeadThreadThatJustFinished()
 
     screen._poll_export()
@@ -1191,3 +1193,28 @@ def test_cem444d_a_failed_export_gives_the_day_back(screen, manager):
     second = _export(screen, screen.winfo_toplevel())
 
     assert "already being exported" not in second, second
+
+
+def test_wr1_the_export_worker_reaches_no_widget(screen, manager, monkeypatch):
+    """WR-1 -- nothing the worker drops when it ends can reach a widget.
+
+    Spec:  src/getmoredone/screens/worker_result.py
+    Tests: this test
+
+    ``Thread.run`` ends with ``del self._target, self._args, self._kwargs`` on
+    the worker. If the user has left the screen, a target that reaches it can
+    be the last reference, and the screen's Tk objects are then freed on the
+    worker. The thread is recorded rather than started, so this does not
+    depend on timing; the recorded target is then run here, which releases
+    the in-flight slot and shows the work still reports.
+    """
+    _block(manager, 0)
+    made = capture_threads(monkeypatch, plan_module)
+
+    screen.export_day_to_calendar()
+
+    assert len(made) == 1, "one export worker"
+    assert widgets_reachable_from(*made[0].held()) == []
+    made[0]._target()
+    kind, payload = screen._export_box.value
+    assert kind == "outcome", payload

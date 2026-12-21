@@ -414,14 +414,14 @@ def test_cipm44_a_meeting_over_midnight_offers_no_change(root, manager, settings
 def test_cipm45_the_result_is_handed_over_after_the_claim_and_the_log(
     root, manager, settings, ready, asked, monkeypatch
 ):
-    """Re-sweep -- the poll clears ``_edit_result`` the moment it sees it, so
+    """Re-sweep -- the poll clears the result box the moment it sees it, so
     the worker must not hand it over before it has logged and released."""
     screen, _factory, commitment = _screen(root, manager, settings, _event())
     seen = []
     real_release = pce.release_refresh
 
     def release(path):
-        seen.append(screen._edit_result)
+        seen.append(screen._edit_box.value)
         real_release(path)
 
     monkeypatch.setattr(pce, "release_refresh", release)
@@ -433,3 +433,34 @@ def test_cipm45_the_result_is_handed_over_after_the_claim_and_the_log(
 
     assert seen == [None]
     assert manager.get_commitments(THURSDAY)[0].start_time == "13:00"
+
+
+def test_wr1_the_edit_worker_reaches_no_widget(root, manager, settings, ready, monkeypatch):
+    """WR-1 -- nothing the worker drops when it ends can reach a widget.
+
+    Spec:  src/getmoredone/screens/worker_result.py
+    Tests: this test
+
+    ``Thread.run`` ends with ``del self._target, self._args, self._kwargs`` on
+    the worker. If the user has left the screen, a target that reaches it can
+    be the last reference, and the screen's Tk objects are then freed on the
+    worker. The thread is recorded rather than started, so this does not
+    depend on timing; the recorded target is then run here, which releases
+    the in-flight slot and shows the work still reports.
+    """
+    from tests.thread_refs import capture_threads, widgets_reachable_from
+
+    screen, _factory, commitment = _screen(root, manager, settings, _event())
+    made = capture_threads(monkeypatch, pce)
+    db_path = manager.db.db_path
+    assert pc.claim_refresh(db_path), "the write runs under the read's claim"
+
+    assert screen._start_commitment_write(
+        commitment, EditRequest(title="Renamed"), "none", db_path
+    ) is True
+
+    assert len(made) == 1, "one edit worker"
+    assert widgets_reachable_from(*made[0].held()) == []
+    made[0]._target()
+    assert screen._edit_box.value is not None
+    assert not pc.refresh_in_flight(db_path), "the worker gave the claim back"
