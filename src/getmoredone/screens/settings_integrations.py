@@ -3,12 +3,70 @@
 from __future__ import annotations
 
 import customtkinter as ctk
+import functools
 import subprocess
 import threading
 from pathlib import Path
 from tkinter import messagebox
 
 from ..theme import button_style, status_text_color
+from .worker_result import WorkerResult
+
+#: How often the Tk thread looks for an import worker's result (WR-2).
+IMPORT_POLL_INTERVAL_MS = 200
+
+
+def _email_import_worker(box, db_path, trigger_label, moved_label):
+    """WR-2 -- the Gmail import, on the worker thread.
+
+    Module-level and given plain values, so it cannot reach the Settings
+    screen; it never calls into Tk. ``box.value`` is ``(level, message)``,
+    collected by ``SettingsIntegrationsMixin._poll_import``.
+    """
+    try:
+        from ..gmail_importer import GmailImportConfig, import_labeled_emails
+
+        cfg = GmailImportConfig(
+            trigger_label_name=trigger_label,
+            moved_label_name=moved_label,
+            who_value="Email",
+            group_value="EMAIL",
+            start_offset_days=0,
+            due_offset_days=1,
+        )
+        n = import_labeled_emails(db_path=db_path, cfg=cfg, dry_run=False)
+        box.value = (
+            "success" if n else "muted",
+            f"Imported {n} email(s) from {cfg.trigger_label_name}.",
+        )
+    except Exception as e:  # noqa: BLE001 - P15: reported, not swallowed
+        box.value = ("error", f"Import failed: {e}")
+
+
+def _calendar_import_worker(box, db_path, days_ahead):
+    """WR-2 -- the Google Calendar import, on the worker thread (as above)."""
+    try:
+        from ..calendar_importer import CalendarImportConfig, import_upcoming_calendar_events
+
+        cfg = CalendarImportConfig(
+            calendar_id="primary",
+            days_ahead=days_ahead,
+            who_value="Calendar",
+            group_value="CALENDAR",
+            include_all_day=True,
+        )
+        stats = import_upcoming_calendar_events(db_path=db_path, cfg=cfg, dry_run=False)
+        msg = (
+            f"Calendar import complete: seen={stats['events_seen']}, "
+            f"created={stats['created']}, "
+            f"updated_existing={stats.get('updated_existing', 0)}, "
+            f"skipped_existing={stats['skipped_existing']}, "
+            f"skipped_all_day={stats['skipped_all_day']}"
+        )
+        changed = stats["created"] > 0 or stats.get("updated_existing", 0) > 0
+        box.value = ("success" if changed else "muted", msg)
+    except Exception as e:  # noqa: BLE001 - P15: reported, not swallowed
+        box.value = ("error", f"Calendar import failed: {e}")
 
 
 class SettingsIntegrationsMixin:
@@ -229,35 +287,54 @@ class SettingsIntegrationsMixin:
             self._set_status(self.gmail_status_label, "Importer is disabled (enable it first).", "muted")
             return
 
-        def work():
-            try:
-                from ..gmail_importer import GmailImportConfig, import_labeled_emails
-
-                cfg = GmailImportConfig(
-                    trigger_label_name=self.settings.gmail_import_trigger_label,
-                    moved_label_name=self.settings.gmail_import_moved_label,
-                    who_value="Email",
-                    group_value="EMAIL",
-                    start_offset_days=0,
-                    due_offset_days=1,
-                )
-                n = import_labeled_emails(db_path=self.db_manager.db.db_path, cfg=cfg, dry_run=False)
-                self.gmail_status_label.after(
-                    0,
-                    lambda: self._set_status(
-                        self.gmail_status_label,
-                        f"Imported {n} email(s) from {cfg.trigger_label_name}.",
-                        "success" if n else "muted",
-                    ),
-                )
-            except Exception as e:
-                self.gmail_status_label.after(
-                    0,
-                    lambda: self._set_status(self.gmail_status_label, f"Import failed: {e}", "error"),
-                )
-
+        # WR-2 -- resolved here, on the Tk thread; the worker gets plain
+        # values and a box, and the Tk thread reports what it leaves.
+        try:
+            args = (
+                self.db_manager.db.db_path,
+                self.settings.gmail_import_trigger_label,
+                self.settings.gmail_import_moved_label,
+            )
+        except Exception as e:  # noqa: BLE001 - reported, as the worker would
+            self._set_status(self.gmail_status_label, f"Import failed: {e}", "error")
+            return
         self._set_status(self.gmail_status_label, "Running import…", "muted")
-        threading.Thread(target=work, daemon=True).start()
+        self._start_import(self.gmail_status_label, _email_import_worker, *args)
+
+    def _start_import(self, label, worker, *args):
+        """WR-2 -- run ``worker(box, *args)`` on a thread; poll for it from Tk."""
+        box = WorkerResult()
+        thread = threading.Thread(
+            target=functools.partial(worker, box, *args), daemon=True
+        )
+        try:
+            thread.start()
+        except Exception as e:  # noqa: BLE001 - a refusal, not a crash
+            self._set_status(label, f"Could not start the import: {e}", "error")
+            return
+        self._schedule_import_poll(label, box, thread)
+
+    def _schedule_import_poll(self, label, box, thread):
+        try:
+            label.after(
+                IMPORT_POLL_INTERVAL_MS, self._poll_import, label, box, thread
+            )
+        except Exception:  # noqa: BLE001 - the label is gone; nothing to tell
+            pass
+
+    def _poll_import(self, label, box, thread):
+        """Report an import's result on the Tk thread, or come back later."""
+        result = box.value
+        if result is None:
+            if thread.is_alive():
+                self._schedule_import_poll(label, box, thread)
+                return
+            # Read again: the worker records its result and then exits (P1).
+            result = box.value or (
+                "error", "The import stopped without reporting a result"
+            )
+        level, message = result
+        self._set_status(label, message, level)
 
     def open_email_import_logs(self):
         """Open the launchd log files for the importer (best-effort)."""
@@ -312,39 +389,16 @@ class SettingsIntegrationsMixin:
         # Save current UI values first (including calendar lookahead days)
         self.save_email_import_settings()
 
-        def work():
-            try:
-                from ..calendar_importer import CalendarImportConfig, import_upcoming_calendar_events
-
-                cfg = CalendarImportConfig(
-                    calendar_id="primary",
-                    days_ahead=max(1, int(getattr(self.settings, "calendar_import_days_ahead", 14))),
-                    who_value="Calendar",
-                    group_value="CALENDAR",
-                    include_all_day=True,
-                )
-                stats = import_upcoming_calendar_events(
-                    db_path=self.db_manager.db.db_path,
-                    cfg=cfg,
-                    dry_run=False,
-                )
-
-                msg = (
-                    f"Calendar import complete: seen={stats['events_seen']}, "
-                    f"created={stats['created']}, "
-                    f"updated_existing={stats.get('updated_existing', 0)}, "
-                    f"skipped_existing={stats['skipped_existing']}, "
-                    f"skipped_all_day={stats['skipped_all_day']}"
-                )
-                level = "success" if (stats["created"] > 0 or stats.get("updated_existing", 0) > 0) else "muted"
-                self.calendar_status_label.after(
-                    0, lambda: self._set_status(self.calendar_status_label, msg, level)
-                )
-            except Exception as e:
-                self.calendar_status_label.after(
-                    0,
-                    lambda: self._set_status(self.calendar_status_label, f"Calendar import failed: {e}", "error"),
-                )
-
+        # WR-2 -- as the Gmail import above.
+        try:
+            args = (
+                self.db_manager.db.db_path,
+                max(1, int(getattr(self.settings, "calendar_import_days_ahead", 14))),
+            )
+        except Exception as e:  # noqa: BLE001 - reported, as the worker would
+            self._set_status(
+                self.calendar_status_label, f"Calendar import failed: {e}", "error"
+            )
+            return
         self._set_status(self.calendar_status_label, "Running calendar import…", "muted")
-        threading.Thread(target=work, daemon=True).start()
+        self._start_import(self.calendar_status_label, _calendar_import_worker, *args)

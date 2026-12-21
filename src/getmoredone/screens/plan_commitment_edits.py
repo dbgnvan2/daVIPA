@@ -13,6 +13,7 @@ cache, written from Google's reply, is read again (M4.5).
 
 from __future__ import annotations
 
+import functools
 import gc
 import logging
 import threading
@@ -43,11 +44,40 @@ from .plan_commitments import (
     REFRESH_POLL_INTERVAL_MS,
     calendar_ready,
     claim_refresh,
+    plan_client_builder,
     release_refresh,
     refresh_in_flight,
 )
+from .worker_result import WorkerResult
 
 logger = logging.getLogger(__name__)
+
+
+def _edit_worker(box, commitment, request, client_builder, db_path, send_updates):
+    """WR-1 / CIP-M4 -- the calendar change, run on the worker thread.
+
+    Module-level, given only plain values and ``box``, so the worker can never
+    hold the last reference to the screen. Nothing here touches a widget.
+    """
+    # Built in a local and handed over last: the poll clears the box as soon
+    # as it sees a value, so the claim and the log come first.
+    try:
+        try:
+            result = write_commitment_edit(
+                commitment, request,
+                client_factory=client_builder, db_path=db_path,
+                send_updates=send_updates,
+            )
+        except Exception as error:  # noqa: BLE001 - P15
+            result = EditOutcome(failure=str(error) or type(error).__name__)
+        if result.failure:
+            # Logged here as well as shown: the screen may be gone by the time
+            # the poll would show it (P2).
+            logger.warning("Calendar change to %s not completed: %s",
+                           commitment.event_id, result.failure)
+    finally:
+        release_refresh(db_path)
+    box.value = result
 
 #: E5 -- why a meeting cannot take the boxes it was dropped on or sized to.
 MOVE_REFUSAL_TEXT = {
@@ -277,35 +307,19 @@ class PlanCommitmentEditsMixin:
         self, commitment: CalendarCommitment, request: EditRequest, send_updates: str, db_path
     ) -> bool:
         self._edit_running = True
-        self._edit_result = None
+        self._edit_box = None
         button = getattr(self, "btn_refresh_calendar", None)
         if button is not None:
             button.configure(state="disabled")
-        client_factory = self.calendar_client
+        client_factory = plan_client_builder(self)
         self.set_status(f"Changing “{commitment.title}” in Google Calendar…", "muted")
 
-        def work():
-            # Nothing here touches a widget.
-            # Built in a local and handed over last: the poll clears
-            # ``_edit_result`` as soon as it sees it, so reading it back here
-            # would race the main thread.
-            try:
-                try:
-                    result = write_commitment_edit(
-                        commitment, request,
-                        client_factory=client_factory, db_path=db_path,
-                        send_updates=send_updates,
-                    )
-                except Exception as error:  # noqa: BLE001 - P15
-                    result = EditOutcome(failure=str(error) or type(error).__name__)
-                if result.failure:
-                    # Logged here as well as shown: the screen may be gone by
-                    # the time the poll would show it (P2).
-                    logger.warning("Calendar change to %s not completed: %s",
-                                   commitment.event_id, result.failure)
-            finally:
-                release_refresh(db_path)
-            self._edit_result = result
+        # WR-1 -- plain values and a box, never ``self``.
+        box = self._edit_box = WorkerResult()
+        work = functools.partial(
+            _edit_worker, box, commitment, request, client_factory, db_path,
+            send_updates,
+        )
 
         try:
             gc.collect()
@@ -326,19 +340,20 @@ class PlanCommitmentEditsMixin:
 
     def _poll_commitment_write(self) -> None:
         self._edit_poll_id = None
-        result = self._edit_result
+        box = getattr(self, "_edit_box", None)
+        result = box.value if box is not None else None
         if result is None:
             thread = getattr(self, "_edit_thread", None)
             if thread is not None and thread.is_alive():
                 self._schedule_edit_poll()
                 return
-            result = self._edit_result or EditOutcome(
+            result = (box.value if box is not None else None) or EditOutcome(
                 failure="The calendar change stopped without reporting a result. Refresh."
             )
         self._finish_commitment_write(result)
 
     def _finish_commitment_write(self, result: EditOutcome) -> None:
-        self._edit_result = None
+        self._edit_box = None
         self._edit_running = False
         if not self._still_on_screen():
             return

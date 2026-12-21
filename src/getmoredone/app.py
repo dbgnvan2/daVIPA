@@ -12,6 +12,7 @@ from . import branding
 from .app_settings import AppSettings
 from .db_manager import DatabaseManager
 from .utils.audio_playback import release_audio_device
+from .utils.tk_gc import collect_on_tk_thread
 from .paths import app_data_dir_path
 from .screens.project_link_notice import describe_outstanding_multi_links
 from .theme import apply_theme_settings, button_style
@@ -572,6 +573,9 @@ def main():
     app = GetMoreDoneApp()
     app._single_instance_lock_fd = lock_fd
     app.protocol("WM_DELETE_WINDOW", app.on_closing)
+    # WR-3 -- from here on, cyclic garbage is collected on this thread only,
+    # never by a calendar worker that happens to allocate.
+    collect_on_tk_thread(app)
     try:
         app.mainloop()
     finally:

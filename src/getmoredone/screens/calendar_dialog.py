@@ -3,6 +3,7 @@ Dialog for creating Google Calendar events linked to action items.
 """
 
 import customtkinter as ctk
+import functools
 import gc
 import threading
 from datetime import datetime, timedelta, date
@@ -12,6 +13,7 @@ from ..app_settings import AppSettings
 from ..calendar_item_events import get_calendar_event_logger
 from ..date_utils import increment_date
 from ..theme import button_style, status_text_color
+from .worker_result import WorkerResult
 
 if TYPE_CHECKING:
     from ..db_manager import DatabaseManager
@@ -20,6 +22,63 @@ if TYPE_CHECKING:
 #: How often the Tk thread looks for the worker's result (GCH-M2.4), as in the
 #: Plan export: immediate to a user, not a spin.
 CREATE_POLL_INTERVAL_MS = 150
+
+
+def calendar_client_builder(owner):
+    """WR-1 -- a callable that builds the dialog's client, holding no widget.
+
+    ``owner.calendar_client_factory`` is the test seam. Without one, the real
+    manager, interactive on purpose (see ``CalendarEventDialog.calendar_client``).
+    """
+    factory = getattr(owner, "calendar_client_factory", None)
+    if factory is not None:
+        return factory
+
+    from ..google_calendar import GoogleCalendarManager
+
+    return GoogleCalendarManager
+
+
+def _create_worker(box, request, client_builder, db_path, item_id,
+                   create_event_for_item, speaks_for_itself, release_item_event):
+    """WR-1 / GCH-M2 -- the create, run on the worker thread.
+
+    Module-level, given only plain values and ``box``, so nothing here can
+    reach the dialog or its opener. Nothing here touches a widget: Tk is not
+    thread-safe, ``after`` included. The Tk thread collects ``box.value``
+    (``CalendarEventDialog._poll_create``). The callables are imported on the
+    Tk thread and passed in, so a worker handling its own exception never meets
+    an unbound name.
+    """
+    logger = get_calendar_event_logger()
+    try:
+        outcome = create_event_for_item(
+            request, client=client_builder(), db_path=db_path
+        )
+        # Inside the try: the result is recorded before anything else can fail.
+        box.value = ("outcome", outcome)
+        # Logged on the worker, before the Tk hand-off: every widget downstream
+        # can be torn down first, and the log is the only record that survives
+        # that (P2).
+        logger.info("calendar event created for item=%s: %s", item_id, outcome.url)
+    except FileNotFoundError as error:
+        logger.error("calendar create failed for item=%s: %s", item_id, error)
+        box.value = ("error", str(error))
+    except RuntimeError as error:
+        logger.error("calendar create failed for item=%s: %s", item_id, error)
+        if isinstance(error, speaks_for_itself):
+            box.value = ("error", str(error))
+        else:
+            box.value = ("error", f"Calendar error: {error}")
+    except Exception as error:  # noqa: BLE001 - P15: the worker has a top-level
+        # guard, or a failure here is a silent no-op with a button that never
+        # comes back.
+        logger.exception("calendar create failed for item=%s", item_id)
+        box.value = ("error", f"Unexpected error: {error}")
+    finally:
+        # In the ``finally``, so an exception raised by a handler still gives
+        # the slot back -- otherwise the item could never be scheduled again.
+        release_item_event(db_path, item_id)
 
 
 def missing_credentials_message() -> str:
@@ -326,13 +385,8 @@ class CalendarEventDialog(ctk.CTkToplevel):
         Spec:    docs/spec_2026-12-07_calendar_oauth_hang.md#gch-m4
         Tests:   tests/test_calendar_dialog_worker.py::test_gchm41_the_dialog_may_still_sign_in
         """
-        factory = getattr(self, "calendar_client_factory", None)
-        if factory is not None:
-            return factory()
-
-        from ..google_calendar import GoogleCalendarManager
-
-        return GoogleCalendarManager()
+        # One path for the dialog and the worker (WR-1).
+        return calendar_client_builder(self)()
 
     def create_event(self):
         """Start the create on a worker thread, and report when it lands.
@@ -395,7 +449,7 @@ class CalendarEventDialog(ctk.CTkToplevel):
             claimed = True
 
             self._create_running = True
-            self._create_result = None
+            self._create_box = None
             self._create_thread = None
             self.btn_create.configure(state="disabled")
 
@@ -415,53 +469,14 @@ class CalendarEventDialog(ctk.CTkToplevel):
                 ItemMissing,
             )
 
-            def work():
-                # Nothing in here touches a widget. Tk is not thread-safe,
-                # ``after`` included, so the worker leaves its result in an
-                # attribute and the Tk thread collects it (``_poll_create``).
-                try:
-                    outcome = create_event_for_item(
-                        request, client=self.calendar_client(), db_path=db_path
-                    )
-                    # Inside the try: the result is recorded before anything
-                    # else can fail.
-                    self._create_result = ("outcome", outcome)
-                    # Logged on the worker, before the Tk hand-off: every
-                    # widget downstream can be torn down first, and the log is
-                    # the only record that survives that (P2).
-                    get_calendar_event_logger().info(
-                        "calendar event created for item=%s: %s",
-                        self.item_id, outcome.url,
-                    )
-                except FileNotFoundError as error:
-                    get_calendar_event_logger().error(
-                        "calendar create failed for item=%s: %s",
-                        self.item_id, error,
-                    )
-                    self._create_result = ("error", str(error))
-                except RuntimeError as error:
-                    get_calendar_event_logger().error(
-                        "calendar create failed for item=%s: %s",
-                        self.item_id, error,
-                    )
-                    if isinstance(error, speaks_for_itself):
-                        self._create_result = ("error", str(error))
-                    else:
-                        self._create_result = (
-                            "error", f"Calendar error: {error}"
-                        )
-                except Exception as error:  # noqa: BLE001 - P15: the worker has
-                    # a top-level guard, or a failure here is a silent no-op
-                    # with a button that never comes back.
-                    get_calendar_event_logger().exception(
-                        "calendar create failed for item=%s", self.item_id
-                    )
-                    self._create_result = ("error", f"Unexpected error: {error}")
-                finally:
-                    # In the ``finally``, so an exception raised by a handler
-                    # still gives the slot back -- otherwise the item could
-                    # never be scheduled again.
-                    release_item_event(db_path, self.item_id)
+            # WR-1 -- plain values and a box, never ``self``: see
+            # ``_create_worker``.
+            box = self._create_box = WorkerResult()
+            work = functools.partial(
+                _create_worker, box, request, calendar_client_builder(self),
+                db_path, self.item_id, create_event_for_item,
+                speaks_for_itself, release_item_event,
+            )
 
             # Drain finalizers on the thread that owns Tk, as the Plan export
             # does: a CustomTkinter font's ``__del__`` calls into Tcl from
@@ -531,7 +546,8 @@ class CalendarEventDialog(ctk.CTkToplevel):
         # This runs even if the dialog closed mid-create (D4), so everything
         # below guards on ``_still_open`` before touching a widget and reports
         # to the opener when there is none.
-        result = self._create_result
+        box = getattr(self, "_create_box", None)
+        result = box.value if box is not None else None
         if result is None:
             thread = getattr(self, "_create_thread", None)
             if thread is not None and thread.is_alive():
@@ -540,14 +556,14 @@ class CalendarEventDialog(ctk.CTkToplevel):
             # Read again, and only then give up: the worker records its
             # result and *then* exits, so one landing between the read and the
             # liveness check would be reported as a failed create (P1).
-            result = self._create_result
+            result = box.value if box is not None else None
             if result is None:
                 self._finish_create_refusal(
                     "The calendar event stopped without reporting a result"
                 )
                 return
 
-        self._create_result = None
+        self._create_box = None
         kind, payload = result
         if kind == "outcome":
             self._report_created(payload)

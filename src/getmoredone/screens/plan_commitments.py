@@ -13,6 +13,7 @@ connection, and the Tk thread collects the result with ``after`` (D10).
 
 from __future__ import annotations
 
+import functools
 import gc
 import logging
 import threading
@@ -35,6 +36,7 @@ from ..calendar_commitments import (
 from ..models import CalendarCommitment
 from ..plan_week import week_dates
 from ..theme import semantic_colors, status_text_color
+from .worker_result import WorkerResult
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +183,55 @@ def build_commitment_chip(
     chip.starts_here = starts_here
     return chip
 
+
+
+def plan_client_builder(owner):
+    """WR-1 -- a callable that builds the Plan screen's client, holding no widget.
+
+    Resolved on the Tk thread and handed to the worker, so the worker never
+    needs the screen. ``owner.calendar_client_factory`` is the test seam;
+    without one, the real manager, non-interactive (the reason is below).
+    """
+    factory = getattr(owner, "calendar_client_factory", None)
+    if factory is not None:
+        return factory
+
+    from ..google_calendar import GoogleCalendarManager
+
+    # ``allow_interactive=False``, because this client is built on the
+    # Plan screen's worker threads (export, read, edit). Signing in opens a browser, waits on a local HTTP
+    # server with no timeout, and falls back to ``input()`` on a console a
+    # double-clicked app does not have -- all three wait forever. The screen's
+    # token check refuses when there is no token file at all, but a token that
+    # is present and cannot be refreshed (revoked access, a changed password, a
+    # corrupt pickle) gets past it, and that is the case this flag covers: it
+    # raises ``AuthenticationRequired``, which each worker reports.
+    return functools.partial(GoogleCalendarManager, allow_interactive=False)
+
+
+def _refresh_worker(box, first, last, client_builder, db_path, calendar_ids):
+    """WR-1 / CIP-M5.2 -- the read, run on the worker thread.
+
+    Module-level, given only plain values and ``box``, so the worker can never
+    hold the last reference to the screen. Nothing here touches a widget. The
+    Tk thread collects ``box.value`` (``PlanCommitmentsMixin._poll_refresh``).
+    """
+    try:
+        box.value = refresh_commitments(
+            first, last,
+            client_factory=client_builder,
+            db_path=db_path,
+            calendar_ids=calendar_ids,
+        )
+    except Exception as error:  # noqa: BLE001 - P15
+        from ..calendar_commitments import RefreshOutcome
+
+        box.value = RefreshOutcome(
+            dates=dates_between(first, last),
+            failure=str(error) or type(error).__name__,
+        )
+    finally:
+        release_refresh(db_path)
 
 class PlanCommitmentsMixin:
     """Refresh, the calendar line, the strip, and dismissal, for ``PlanScreen``."""
@@ -343,7 +394,7 @@ class PlanCommitmentsMixin:
             return False
         self._refresh_running = True
         self._refresh_automatic = automatic
-        self._refresh_result = None
+        self._refresh_box = None
         self._refresh_thread = None
         self.btn_refresh_calendar.configure(state="disabled")
         claimed = None
@@ -375,29 +426,18 @@ class PlanCommitmentsMixin:
             # CIP-M6.1 / W6 -- the week reads its seven dates in one call.
             first, last = self.refresh_range()
             calendar_ids = self.calendar_ids()
-            client_factory = self.calendar_client
+            client_factory = plan_client_builder(self)
             if not automatic:
                 what = first if first == last else f"{first} to {last}"
                 self.set_status(f"Reading Google Calendar for {what}…", "muted")
 
-            def work():
-                # Nothing here touches a widget (see the export's worker).
-                try:
-                    self._refresh_result = refresh_commitments(
-                        first, last,
-                        client_factory=client_factory,
-                        db_path=db_path,
-                        calendar_ids=calendar_ids,
-                    )
-                except Exception as error:  # noqa: BLE001 - P15
-                    from ..calendar_commitments import RefreshOutcome
-
-                    self._refresh_result = RefreshOutcome(
-                        dates=dates_between(first, last),
-                        failure=str(error) or type(error).__name__,
-                    )
-                finally:
-                    release_refresh(db_path)
+            # WR-1 -- plain values and a box, never ``self`` (a bound
+            # ``self.calendar_client`` would hold the screen too).
+            box = self._refresh_box = WorkerResult()
+            work = functools.partial(
+                _refresh_worker, box, first, last, client_factory, db_path,
+                calendar_ids,
+            )
 
             gc.collect()
             self._refresh_thread = threading.Thread(target=work, daemon=True)
@@ -426,19 +466,20 @@ class PlanCommitmentsMixin:
     def _poll_refresh(self) -> None:
         """Collect the worker's result on the Tk thread, or come back later."""
         self._refresh_poll_id = None
-        result = self._refresh_result
+        box = getattr(self, "_refresh_box", None)
+        result = box.value if box is not None else None
         if result is None:
             thread = getattr(self, "_refresh_thread", None)
             if thread is not None and thread.is_alive():
                 self._schedule_refresh_poll()
                 return
-            result = self._refresh_result
+            result = box.value if box is not None else None
             if result is None:
                 self._finish_refresh_refusal(
                     "The calendar read stopped without reporting a result"
                 )
                 return
-        self._refresh_result = None
+        self._refresh_box = None
         self._refresh_running = False
         if not self._still_on_screen():
             return

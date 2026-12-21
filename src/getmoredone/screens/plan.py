@@ -27,6 +27,7 @@ The arithmetic lives in ``time_block_layout``, which has no Tk in it.
 
 from __future__ import annotations
 
+import functools
 import logging
 import gc
 import threading
@@ -40,6 +41,7 @@ import customtkinter as ctk
 from ..models import ActionItem, BlockType, TimeBlock
 from ..theme import button_style, semantic_colors
 from .status_notice import StatusNoticeMixin
+from .worker_result import WorkerResult
 from ..time_block_layout import (
     DAY_EXTEND_EARLIER,
     DAY_EXTEND_LATER,
@@ -81,7 +83,9 @@ from .plan_blocks import (
     chip_column_minsizes,
 )
 from .plan_commitment_edits import PlanCommitmentEditsMixin
-from .plan_commitments import PlanCommitmentsMixin, commitments_by_slot
+from .plan_commitments import (
+    PlanCommitmentsMixin, commitments_by_slot, plan_client_builder,
+)
 from .plan_settings_dialog import PlanSettingsDialog
 from .plan_week_view import DRAG_HOVER_BORDER_PX, PlanWeekViewMixin
 from .segment_color_utils import resolve_segment_color_for_item
@@ -198,6 +202,48 @@ def _release_export(db_path, block_date) -> None:
     """Give the slot back. Called from whichever thread finishes with it."""
     with _EXPORTS_LOCK:
         _EXPORTS_IN_FLIGHT.discard((str(db_path), str(block_date)))
+
+
+def _export_worker(box, block_date, client_builder, db_path, calendar_id, bounds):
+    """WR-1 / CE-M4.2 -- the export, run on the worker thread.
+
+    Module-level, and given only plain values and ``box``: nothing here can
+    reach the screen, so the worker can never drop its last reference. Nothing
+    here touches a widget either; Tk is not thread-safe, ``after`` included.
+    The Tk thread collects ``box.value`` (``PlanScreen._poll_export``).
+    """
+    from ..google_calendar import AuthenticationRequired
+
+    try:
+        from ..calendar_exporter import export_day
+
+        outcome = export_day(
+            block_date,
+            client=client_builder(),
+            db_path=db_path,
+            calendar_id=calendar_id,
+            bounds=bounds,
+        )
+        # Inside the try, so the slot is not given back until the result the
+        # poll reads has been recorded.
+        box.value = ("outcome", outcome)
+    except AuthenticationRequired:
+        # Named before the catch-all, and reported as the refusal it is: "sign
+        # in again", not "export failed: Google Calendar needs you to sign in
+        # again...".
+        from .calendar_dialog import not_connected_message
+
+        box.value = ("error", not_connected_message())
+    except Exception as error:  # noqa: BLE001 - P15: the worker has a
+        # top-level guard, or a failure here is a silent no-op with a button
+        # that never comes back.
+        box.value = ("error", f"Google Calendar export failed: {error}")
+    finally:
+        # On this thread, because this thread is the one holding the slot:
+        # released whether the export succeeded, failed or raised something
+        # nobody expected. A slot leaked here refuses every later export of
+        # that day for the life of the process (P1).
+        _release_export(db_path, block_date)
 
 
 # How many items the left pane will draw. Announced when it bites, never
@@ -1821,22 +1867,9 @@ class PlanScreen(StatusNoticeMixin, PlanWeekViewMixin, PlanCommitmentEditsMixin,
         construction would run an OAuth flow for every user who never exports
         anything. Tests replace ``self.calendar_client_factory``.
         """
-        factory = getattr(self, "calendar_client_factory", None)
-        if factory is not None:
-            return factory()
-
-        from ..google_calendar import GoogleCalendarManager
-
-        # ``allow_interactive=False``, because this client is built on the
-        # export's worker thread. Signing in opens a browser, waits on a local
-        # HTTP server with no timeout, and falls back to ``input()`` on a
-        # console a double-clicked app does not have -- all three wait
-        # forever. The screen's token check refuses when there is no token
-        # file at all, but a token that is present and cannot be refreshed
-        # (revoked access, a changed password, a corrupt pickle) gets past it,
-        # and that is the case this flag covers: it raises
-        # ``AuthenticationRequired``, which ``work()`` reports.
-        return GoogleCalendarManager(allow_interactive=False)
+        # One path for the screen and the worker (WR-1): the builder the
+        # worker is handed is this same choice.
+        return plan_client_builder(self)()
 
     def export_day_to_calendar(self):
         """Push this day's blocks to Google Calendar, on a worker thread.
@@ -1858,11 +1891,11 @@ class PlanScreen(StatusNoticeMixin, PlanWeekViewMixin, PlanCommitmentEditsMixin,
         claimed = None
         self._export_running = True
         self._export_thread = None
-        self._export_result = None
+        self._export_box = None
         self.btn_export_calendar.configure(state="disabled")
 
         try:
-            from ..google_calendar import AuthenticationRequired, GoogleCalendarManager
+            from ..google_calendar import GoogleCalendarManager
 
             if not GoogleCalendarManager.is_available():
                 self._finish_export_refusal(
@@ -1933,54 +1966,15 @@ class PlanScreen(StatusNoticeMixin, PlanWeekViewMixin, PlanCommitmentEditsMixin,
             # placed, not the ones the screen is drawing now.
             bounds = self.bounds
 
-            self._export_result = None
-
-            def work():
-                # Nothing in here touches a widget. Tk is not thread-safe, and
-                # that includes ``after``: a worker that scheduled its own
-                # callback would be calling into the Tcl interpreter from a
-                # second thread, which wedges a process that has no mainloop
-                # running and is undefined behaviour in one that has. The worker
-                # leaves its result in an attribute and the Tk thread collects
-                # it (``_poll_export``).
-                try:
-                    from ..calendar_exporter import export_day
-
-                    outcome = export_day(
-                        block_date,
-                        client=self.calendar_client(),
-                        db_path=db_path,
-                        calendar_id=calendar_id,
-                        bounds=bounds,
-                    )
-                    # Inside the try, so the slot is not given back until the
-                    # result the poll reads has been recorded.
-                    self._export_result = ("outcome", outcome)
-                except AuthenticationRequired:
-                    # Named before the catch-all, and reported as the refusal
-                    # it is: "sign in again", not "export failed: Google
-                    # Calendar needs you to sign in again...". The class is
-                    # imported above, on the Tk thread, so a worker raising
-                    # this cannot meet an unbound name while handling it.
-                    from .calendar_dialog import not_connected_message
-
-                    self._export_result = ("error", not_connected_message())
-                    return
-                except Exception as error:  # noqa: BLE001 - P15: the worker has a
-                    # top-level guard, or a failure here is a silent no-op with a
-                    # button that never comes back.
-                    self._export_result = (
-                        "error", f"Google Calendar export failed: {error}"
-                    )
-                    return
-                finally:
-                    # On this thread, because this thread is the one holding
-                    # the slot: released whether the export succeeded, failed
-                    # or raised something nobody expected. A slot leaked here
-                    # refuses every later export of that day for the life of
-                    # the process, with a message saying to wait for an export
-                    # that has already finished (P1).
-                    _release_export(db_path, block_date)
+            # WR-1 -- the worker gets plain values and this box, never the
+            # screen: ``Thread.run`` drops its target on the worker, and a
+            # target that reached the screen could be the screen's last
+            # reference once the user has left it.
+            box = self._export_box = WorkerResult()
+            work = functools.partial(
+                _export_worker, box, block_date, plan_client_builder(self),
+                db_path, calendar_id, bounds,
+            )
 
             # Drain pending finalizers on the thread that owns Tk, before the
             # worker exists. A tkinter font -- CustomTkinter makes one per widget,
@@ -1990,6 +1984,7 @@ class PlanScreen(StatusNoticeMixin, PlanWeekViewMixin, PlanCommitmentEditsMixin,
             # blocks, the export never reports, and the button never comes back.
             # A test run caught exactly that stack:
             #     tkinter/font.py __del__ <- DatabaseManager.__init__ <- work()
+            # (WR-3 now keeps the app's collections on the Tk thread too.)
             # Collecting here runs those finalizers where they are safe to run.
             gc.collect()
 
@@ -2040,7 +2035,8 @@ class PlanScreen(StatusNoticeMixin, PlanWeekViewMixin, PlanCommitmentEditsMixin,
         Tests:   tests/test_plan_screen_calendar_export.py::test_cem421_the_status_line_reports_the_real_counts,
                  ::test_cem425_a_result_that_lands_between_the_two_reads_is_not_called_a_failure
         """
-        result = self._export_result
+        box = getattr(self, "_export_box", None)
+        result = box.value if box is not None else None
 
         if result is None:
             thread = getattr(self, "_export_thread", None)
@@ -2053,7 +2049,7 @@ class PlanScreen(StatusNoticeMixin, PlanWeekViewMixin, PlanCommitmentEditsMixin,
             # without reporting a result" over a run that had just succeeded --
             # two cold review passes flagged this ordering (P1: a transient
             # read as terminal).
-            result = self._export_result
+            result = box.value if box is not None else None
             if result is None:
                 # The worker has a top-level guard, so this is close to
                 # unreachable -- and if it is ever reached, a button that never
@@ -2063,7 +2059,7 @@ class PlanScreen(StatusNoticeMixin, PlanWeekViewMixin, PlanCommitmentEditsMixin,
                 )
                 return
 
-        self._export_result = None
+        self._export_box = None
         kind, payload = result
         if kind == "outcome":
             self._report_export(payload)
