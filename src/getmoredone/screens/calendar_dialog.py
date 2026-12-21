@@ -50,8 +50,11 @@ def _create_worker(box, request, client_builder, db_path, item_id,
     Tk thread and passed in, so a worker handling its own exception never meets
     an unbound name.
     """
-    logger = get_calendar_event_logger()
+    logger = None
     try:
+        # Inside the try, like every other step: the ``finally`` below is the
+        # only thing that gives the item's slot back.
+        logger = get_calendar_event_logger()
         outcome = create_event_for_item(
             request, client=client_builder(), db_path=db_path
         )

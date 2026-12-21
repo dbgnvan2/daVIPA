@@ -212,9 +212,10 @@ def _export_worker(box, block_date, client_builder, db_path, calendar_id, bounds
     here touches a widget either; Tk is not thread-safe, ``after`` included.
     The Tk thread collects ``box.value`` (``PlanScreen._poll_export``).
     """
-    from ..google_calendar import AuthenticationRequired
-
     try:
+        # Inside the try, like every other step: the ``finally`` below is the
+        # only thing that gives the day's slot back.
+        from ..google_calendar import AuthenticationRequired
         from ..calendar_exporter import export_day
 
         outcome = export_day(
