@@ -1138,7 +1138,7 @@ Priority Colours (added 2026-11-08; moved from the row to the Priority cell 2026
 
 Top buttons:
 - **Vision Elements** — Create and maintain Segment|SubSegment|Category keys. Three lists shown one at a time; the view-switcher buttons are at the top, and under the list sit the `+ New Segment` / `+ New SubSegment` / `+ New Category` button (one button, labelled for the view you are in) and, since 2026-11-12, `Refresh` beside it. `Refresh` had a row of its own above the switcher until then; that row is gone. This tab has no left-to-right tick filter: it is one list at a time, so there is no right panel for a tick to narrow.
-  - **Delete a SubSegment or Category** — What: Allowed only when no project and no action item, of any status or year, is linked to it. Otherwise nothing is deleted and the line under the buttons names what is linked. When it is allowed, the question lists the Categories, plan elements and untouched starter projects that go with it. Why: A delete cannot take work with it.
+  - **Delete a SubSegment or Category** — What: Allowed only when no project and no action item, of any status or year, is linked to it. Otherwise nothing is deleted and the line under the buttons names what is linked. When it is allowed, the question lists the Categories, plan elements, Vision Elements with text, and untouched starter projects that go with it. Why: A delete cannot take work with it.
   - **Add a name that already exists** — What: Refused. Why: Saving a second SubSegment with the same name used to write over the first.
 - **Annual Plan Elements** — Promote Vision Elements into annual records for a selected year.
 - **APE Assignment** — Assign Annual Plan Elements into a selected quarter. Opens on the current calendar quarter.
@@ -1251,7 +1251,7 @@ VSP Life Segments:
   corrected from the app at all.
 - **Refresh** — What: Reloads the list. Why: See recent changes.
 - **Edit** — What: Modify segment details. Why: Keep segments accurate.
-- **Delete** — What: Deletes a segment if no linked VSP records exist. Why: Clean up unused segments.
+- **Delete** — What: Asks, then deletes a segment. Refused while it has SubSegments or linked VSP records. Why: Clean up unused segments.
 - **Deletion protection** — What: If linked VSP records exist, deletion is blocked and you are guided to remove child records first. Why: Prevent accidental data loss.
 
 Future Date Options:

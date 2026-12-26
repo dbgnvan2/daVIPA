@@ -405,9 +405,9 @@ class SettingsVSPSegmentsMixin:
         import customtkinter as ctk
 
         # First check: Get comprehensive count of all related records
-        success, counts = self.app.vps_manager.delete_segment(segment['id'])
+        counts = self.app.vps_manager.get_segment_dependents(segment['id'])
 
-        if not success:
+        if counts:
             # Has child records - show detailed breakdown and require typed confirmation
             total = sum(counts.values())
 
@@ -533,8 +533,11 @@ class SettingsVSPSegmentsMixin:
             )
 
             if response:
+                success, _counts = self.app.vps_manager.delete_segment(segment['id'])
                 self._set_status(
                     self.vps_segments_status_label,
-                    f"Deleted '{segment['name']}'.", "success")
+                    f"Deleted '{segment['name']}'." if success else
+                    f"'{segment['name']}' now has linked records and was not deleted.",
+                    "success" if success else "error")
                 self.refresh_segments_list()
                 self.refresh_subsegments_list()

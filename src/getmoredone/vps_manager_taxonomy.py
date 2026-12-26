@@ -697,6 +697,19 @@ class VPSTaxonomyMixin:
                 """,
                 (key_field, now, vision_element_id, previous_key_field),
             )
+            # PHB-D1: a starter project carries the same derived title, and is
+            # recognised by it. A title the user changed is left alone.
+            self.db.conn.execute(
+                """
+                UPDATE project_boards
+                SET title = ?, updated_at = ?
+                WHERE annual_plan_element_id IN (
+                    SELECT id FROM annual_plan_elements WHERE vision_element_id = ?
+                )
+                  AND title = TRIM(?)
+                """,
+                (key_field.strip(), now, vision_element_id, previous_key_field),
+            )
 
     def rename_vision_segment(self, segment_id: str, new_name: str) -> bool:
         new_value = (new_name or "").strip()
@@ -1104,6 +1117,11 @@ class VPSTaxonomyMixin:
         ).fetchone()
         if not row:
             return False
+        # Everything below this row cascades, whichever branch deletes it.
+        if self.db.conn.execute(
+                "SELECT 1 FROM vision_subsegments WHERE segment_id = ?",
+                (segment_id,)).fetchone():
+            return False
         settings_id = row["settings_id"]
         if not settings_id:
             # RN-M2.C moved this join from a name match to the id, so a row
@@ -1118,7 +1136,12 @@ class VPSTaxonomyMixin:
             settings_id = resolve_segment_id_exact(self.db.conn, row["name"])
 
         if settings_id:
-            success, _counts = self.delete_segment(settings_id)
+            with self.db_manager.transaction() as conn:
+                success, _counts = self.delete_segment(settings_id)
+                if success:
+                    # The settings row alone left the segment on the list.
+                    conn.execute("DELETE FROM vision_segments WHERE id = ?",
+                                 (segment_id,))
             return bool(success)
 
         # Ambiguous is NOT "genuinely unlinked". Falling through here raised an

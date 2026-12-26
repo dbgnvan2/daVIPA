@@ -187,7 +187,8 @@ class VPSGroupsMixin:
                  tests/test_project_hierarchy_data.py::test_phb_m3c_a_touched_starter_blocks
         Returns: None if the group no longer exists. Otherwise ``name``;
                  ``categories`` and ``plan_elements``, removed with it;
-                 ``starters``, removed too; and ``project_titles`` and
+                 ``starters`` and ``vision_texts`` (Vision Elements the user
+                 has written text on), removed too; and ``project_titles`` and
                  ``item_titles``, which block.
         """
         column = self._group_column(subsegment_id, category_id)
@@ -209,6 +210,13 @@ class VPSGroupsMixin:
             WHERE {column} = ?
             ORDER BY ape.year, ape.key_field COLLATE NOCASE
         """, (group_id,))]
+        written = conn.execute(f"""
+            SELECT ve.key_field
+            FROM vision_elements ve
+            JOIN vision_categories cat ON cat.id = ve.category_id
+            WHERE {column} = ? AND COALESCE(TRIM(ve.vision_text), '') <> ''
+            ORDER BY ve.key_field COLLATE NOCASE
+        """, (group_id,)).fetchall()
         projects = conn.execute(f"""
             SELECT pb.id, pb.title,
                    {UNTOUCHED_STARTER_SQL} AS untouched
@@ -232,6 +240,7 @@ class VPSGroupsMixin:
             "name": group["name"],
             "categories": categories,
             "plan_elements": elements,
+            "vision_texts": [row["key_field"] for row in written],
             "starters": [{"id": p["id"], "title": p["title"]}
                          for p in projects if p["untouched"]],
             "project_titles": [p["title"] for p in projects if not p["untouched"]],

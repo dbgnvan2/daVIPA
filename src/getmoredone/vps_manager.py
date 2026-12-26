@@ -1976,6 +1976,25 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
 
         Checks ALL VSP tables to prevent silent data loss via cascade deletion.
         """
+        counts = self.get_segment_dependents(segment_id)
+        if counts:
+            return False, counts
+
+        # Safe to delete - no child records found
+        self.db.conn.execute(
+            "DELETE FROM segment_descriptions WHERE id = ?",
+            (segment_id,)
+        )
+        self.db.conn.commit()
+        return True, {}
+
+    def get_segment_dependents(self, segment_id: str) -> dict:
+        """How many records of each kind block deleting a segment.
+
+        Purpose: Lets a screen check first and ask before it deletes.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M3
+        Tests:   tests/test_vps_segments.py::test_phb_segment_with_subsegments_is_not_deleted
+        """
         # Check ALL VSP tables for related records
         counts = {}
 
@@ -2000,7 +2019,6 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
             ('annual_vision_elements', 'Annual Vision Elements'),
         ]
 
-        total = 0
         for table, label in tables:
             cursor = self.db.conn.execute(
                 f"SELECT COUNT(*) FROM {table} WHERE segment_description_id = ?",
@@ -2009,7 +2027,19 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
             count = cursor.fetchone()[0]
             if count > 0:
                 counts[label] = count
-                total += count
+
+        # SubSegments hang off the vision_segments row, linked by id. An unlinked
+        # row keeps them: delete_vision_segment_admin checks it by its own id.
+        subsegments = self.db.conn.execute(
+            """
+            SELECT COUNT(*) FROM vision_subsegments ss
+            JOIN vision_segments vs ON vs.id = ss.segment_id
+            WHERE vs.segment_description_id = ?
+            """,
+            (segment_id,)
+        ).fetchone()[0]
+        if subsegments:
+            counts['SubSegments'] = subsegments
 
         # Also check action_items
         cursor = self.db.conn.execute(
@@ -2019,15 +2049,4 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
         action_count = cursor.fetchone()[0]
         if action_count > 0:
             counts['Action Items'] = action_count
-            total += action_count
-
-        if total > 0:
-            return False, counts
-
-        # Safe to delete - no child records found
-        self.db.conn.execute(
-            "DELETE FROM segment_descriptions WHERE id = ?",
-            (segment_id,)
-        )
-        self.db.conn.commit()
-        return True, {}
+        return counts

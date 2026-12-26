@@ -277,6 +277,7 @@ def _delete_question(plan: dict) -> str:
         ("Categories", plan["categories"]),
         ("Plan elements", [f"{e['year']}: {e['key_field']}"
                            for e in plan["plan_elements"]]),
+        ("Vision Element text", plan["vision_texts"]),
         ("Unused starter projects", [s["title"] for s in plan["starters"]]),
     ):
         if names:
