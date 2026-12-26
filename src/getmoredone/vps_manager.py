@@ -26,7 +26,7 @@ from . import weekly_tactic_titles
 from .weekly_tactic import LINK_PREDICATE_SQL
 from .models import ActionItem, Status
 from .paths import app_data_dir_path
-from .vps_manager_groups import VPSGroupsMixin
+from .vps_manager_groups import UNTOUCHED_STARTER_SQL, VPSGroupsMixin
 from .vps_manager_planning import VPSPlanningMixin
 from .vps_manager_taxonomy import VPSTaxonomyMixin, VisionElementHasDependentsError
 
@@ -250,10 +250,12 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
         Tests:   tests/test_vps_hub_crud.py::test_delete_annual_record_blocked_when_extra_projects_attached
         """
         rows = self.db.conn.execute(
-            """
+            f"""
             SELECT pb.id, pb.title,
-                   COUNT(pbi.item_id) AS item_count
+                   COUNT(pbi.item_id) AS item_count,
+                   {UNTOUCHED_STARTER_SQL} AS untouched
             FROM project_boards pb
+            JOIN annual_plan_elements ape ON ape.id = pb.annual_plan_element_id
             LEFT JOIN project_board_items pbi ON pbi.project_board_id = pb.id
             WHERE pb.annual_plan_element_id = ?
             GROUP BY pb.id, pb.title
@@ -267,9 +269,12 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
         """Delete annual rows for one Vision Element in a specific year.
 
         Refuses to delete (raising ProjectBoardsAttachedError) when the user has
-        parked real projects on the APE — more than the lone empty auto-created
-        default board, or any board with linked action items — so the cascade can
-        no longer silently destroy multiple shared-APE projects.
+        parked real projects on the APE: anything but starters the user has not
+        touched. A lone project used to pass for the starter, but a second-year
+        APE no longer gets one, so it can be the user's own.
+
+        Spec:  docs/spec_2026-12-25_project_hierarchy_boards.md#M2.F
+        Tests: tests/test_project_hierarchy_data.py::test_phb_m2f_annual_delete_keeps_a_lone_real_project
         """
         ape = self.db.conn.execute(
             "SELECT id FROM annual_plan_elements WHERE year = ? AND vision_element_id = ?",
@@ -279,8 +284,7 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
 
         if ape_id:
             attached = self.get_attached_project_boards_for_ape(ape_id)
-            has_real_projects = len(attached) > 1 or any(b["item_count"] > 0 for b in attached)
-            if has_real_projects:
+            if not all(b["untouched"] for b in attached):
                 raise ProjectBoardsAttachedError([b["title"] for b in attached])
 
             # An Annual Plan Element is deleted only when it has no child
@@ -297,7 +301,7 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
             if items:
                 raise ActionItemsAttachedError([row["title"] for row in items])
 
-            # Only a single empty auto-created default board remains: safe to remove.
+            # Only untouched starters remain: safe to remove.
             self.db.conn.execute(
                 "DELETE FROM project_boards WHERE annual_plan_element_id = ?",
                 (ape_id,),

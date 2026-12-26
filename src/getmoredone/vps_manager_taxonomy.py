@@ -1204,14 +1204,22 @@ class VPSTaxonomyMixin:
         return cur.rowcount > 0
 
     def delete_vision_subsegment(self, subsegment_id: str) -> bool:
-        cur = self.db.conn.execute("DELETE FROM vision_subsegments WHERE id = ?", (subsegment_id,))
-        self.db.conn.commit()
-        return cur.rowcount > 0
+        """Delete a SubSegment, or raise GroupHasDependentsError if it is in use.
+
+        Purpose: The rule is ``VPSGroupsMixin._delete_group``.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M3.A
+        Tests:   tests/test_project_hierarchy_data.py::test_phb_m3a_delete_refused_for_project
+        """
+        return self._delete_group(subsegment_id=subsegment_id)
 
     def delete_vision_category(self, category_id: str) -> bool:
-        cur = self.db.conn.execute("DELETE FROM vision_categories WHERE id = ?", (category_id,))
-        self.db.conn.commit()
-        return cur.rowcount > 0
+        """Delete a Category, or raise GroupHasDependentsError if it is in use.
+
+        Purpose: The rule is ``VPSGroupsMixin._delete_group``.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M3.A
+        Tests:   tests/test_project_hierarchy_data.py::test_phb_m3a_delete_refused_for_project
+        """
+        return self._delete_group(category_id=category_id)
 
     def update_subsegment_vision_text(self, subsegment_id: str, vision_text: str) -> bool:
         cur = self.db.conn.execute(

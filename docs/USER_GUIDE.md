@@ -1138,6 +1138,8 @@ Priority Colours (added 2026-11-08; moved from the row to the Priority cell 2026
 
 Top buttons:
 - **Vision Elements** — Create and maintain Segment|SubSegment|Category keys. Three lists shown one at a time; the view-switcher buttons are at the top, and under the list sit the `+ New Segment` / `+ New SubSegment` / `+ New Category` button (one button, labelled for the view you are in) and, since 2026-11-12, `Refresh` beside it. `Refresh` had a row of its own above the switcher until then; that row is gone. This tab has no left-to-right tick filter: it is one list at a time, so there is no right panel for a tick to narrow.
+  - **Delete a SubSegment or Category** — What: Allowed only when no project and no action item, of any status or year, is linked to it. Otherwise nothing is deleted and the line under the buttons names what is linked. When it is allowed, the question lists the Categories, plan elements and untouched starter projects that go with it. Why: A delete cannot take work with it.
+  - **Add a name that already exists** — What: Refused. Why: Saving a second SubSegment with the same name used to write over the first.
 - **Annual Plan Elements** — Promote Vision Elements into annual records for a selected year.
 - **APE Assignment** — Assign Annual Plan Elements into a selected quarter. Opens on the current calendar quarter.
 - **APE Period View** — Assign quarter-selected APEs into a selected month. Opens on the current quarter and the current month, and the Month picker only ever offers the three months the selected Quarter contains.
@@ -1146,7 +1148,7 @@ Top buttons:
 
 Deletion protection (child records):
 - **Delete a Vision Element** — What: Blocked when child records still exist (annual plan records, attached projects, or linked action items). A dialog lists what is attached and tells you to delete or reassign those child items first. Why: Prevent a single delete from silently cascading away annual records and projects.
-- **Delete an Annual Plan record (APE)** — What: Blocked when projects are attached to that APE — either more than its starter project note, or any project that has linked action items. The dialog lists the attached projects. Why: Now that multiple projects can share one APE, deletion must not destroy projects you parked there; delete or reassign them first.
+- **Delete an Annual Plan record (APE)** — What: Blocked when projects are attached to that APE, other than a starter project you have not touched: same title, still active, and no tasks, notes, links, next step, dates or importance. Action items on the APE block it too. The dialog lists the attached projects. Why: Now that multiple projects can share one APE, deletion must not destroy projects you parked there; delete or reassign them first.
 
 APE assignment behavior:
 - **The tick on the left filters the right** — What: Since 2026-11-11, ticking rows in the left panel narrows the right panel to the records those rows own, and the right panel's heading says so (`N of M, filtered by tick`). No tick means no filter, so the right panel shows everything. The filter applies the moment you tick — there is no button to press — and a tick stops filtering if the lineage dropdowns hide its row, because a filter you cannot see is one you cannot clear. Why: This is what the ticks were for. Until this change a tick did nothing at all until `Save` was pressed, and what it then did was create records.
