@@ -170,7 +170,8 @@ def test_project_board_ui_elements_presence(mock_app, mock_db):
     assert hasattr(screen, "detail_title"), "Missing detail title"
     
     # Header buttons
-    assert hasattr(screen, "btn_add_project"), "Missing '+ New Project' button"
+    # On the level line since 2026-12-26: one New button serves every level.
+    assert screen.level_bar.btn_new.cget("text") == "+ New Project"
     assert hasattr(screen, "btn_refresh"), "Missing 'Refresh' button"
     
     # Detail toolbar buttons. Six were removed on 2026-11-16 (LRP-M2, at the

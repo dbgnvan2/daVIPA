@@ -146,21 +146,20 @@ def test_phb_m4a_switch_levels(screen, world):
     assert set(_shown(screen)) == {"Run", "Filing", diet_starter}
     assert (_state(bar.subsegment_filter), _state(bar.category_filter)) == (
         "readonly", "readonly")
-    assert not bar.btn_new_group.winfo_manager()
+    assert bar.btn_new.cget("text") == "+ New Project"
 
     _level(screen, "Categories")
     assert _shown(screen) == ["Fitness", "Diet", "Admin"]
     assert (_state(bar.subsegment_filter), _state(bar.category_filter)) == (
         "readonly", "disabled")
-    assert bar.btn_new_group.cget("text") == "+ New Category"
+    assert bar.btn_new.cget("text") == "+ New Category"
     assert screen.cards_title.cget("text") == "Categories"
 
     _level(screen, "SubSegments")
     assert _shown(screen) == ["Health", "Work"]
     assert (_state(bar.subsegment_filter), _state(bar.category_filter)) == (
         "disabled", "disabled")
-    assert bar.btn_new_group.cget("text") == "+ New SubSegment"
-    assert bar.btn_new_group.winfo_manager()
+    assert bar.btn_new.cget("text") == "+ New SubSegment"
 
 
 def test_phb_m4b_filters(screen, world):
@@ -423,12 +422,12 @@ def test_phb_m5e_same_pencil_as_projects(screen, level):
 
 def test_phb_m5e_add_from_the_board(screen, world):
     _level(screen, "SubSegments")
-    screen.level_bar.btn_new_group.invoke()
+    screen.level_bar.btn_new.invoke()
     _fill_and_save(_dialog(screen), "Home")
     assert _shown(screen) == ["Health", "Work", "Home"]
 
     _button(_card(screen, "Work"), "Open").invoke()
-    screen.level_bar.btn_new_group.invoke()
+    screen.level_bar.btn_new.invoke()
     _fill_and_save(_dialog(screen), "Travel")
     assert _shown(screen) == ["Admin", "Travel"], "it starts in the filtered one"
     travel = screen.group_rows[1]["id"]
@@ -520,6 +519,23 @@ def test_phb_m6b_new_project_default(screen, world, monkeypatch):
                  (YEAR - 1, world.ape["Admin"]))
     assert pick(world.cat["Admin"]) == other, "else the latest"
     assert pick(world.cat["Fitness"]) is None
+
+
+def test_phb_m6b_one_new_button(screen, monkeypatch):
+    """One button, in one place, adds what the level shows."""
+    added = []
+    monkeypatch.setattr(screen, "add_project", lambda: added.append("project"))
+    monkeypatch.setattr(screen, "add_group",
+                        lambda: added.append(screen.level_bar.level))
+    places = []
+    for level in ("Projects", "Categories", "SubSegments"):
+        _level(screen, level)
+        [button] = [b for b in _all(screen, ctk.CTkButton)
+                    if b.cget("text").startswith("+ New ")]
+        places.append(button.grid_info())
+        button.invoke()
+    assert added == ["project", "categories", "subsegments"]
+    assert places[0] == places[1] == places[2]
 
 
 def test_phb_m6b_a_category_without_a_plan_is_refused(screen, world, monkeypatch):
