@@ -163,7 +163,7 @@ second file, added in step 4. Each test name starts with its ID, as in
 | M5.G | Dragging a group card reorders it | `test_phb_m5g_drag_groups` |
 | **M6** | **Existing behavior** | |
 | M6.A | Every existing Project Board control is present and works at the Projects level | `test_phb_m6a_existing_controls_kept`, plus the existing `test_project_board*` files |
-| M6.B | "+ New Project" defaults to the filtered Category's APE: current year, else latest; with no Category filter, the existing catch-all | `test_phb_m6b_new_project_default` |
+| M6.B | "+ New Project" defaults to the filtered Category's APE: current year, else latest; with no Category filter, the existing catch-all; a filtered Category with no APE is refused with a notice | `test_phb_m6b_new_project_default`, `test_phb_m6b_a_category_without_a_plan_is_refused` |
 
 **Not testable by code:** whether the cards read well and dimming looks right.
 The user checks this with a short written checklist at the end.

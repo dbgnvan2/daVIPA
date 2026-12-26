@@ -100,6 +100,11 @@ class ProjectBoardLevelBar(ctk.CTkFrame):
         return next((r for r in self._subsegments
                      if r["id"] == self.active_subsegment_id), None)
 
+    def category_row(self) -> Optional[dict]:
+        """The filtered Category's record, or None for ALL."""
+        return next((r for r in self._categories
+                     if r["id"] == self.active_category_id), None)
+
     # ------------------------------------------------------------------ change
 
     def show(self, level: str, subsegment_id: Optional[str] = None,

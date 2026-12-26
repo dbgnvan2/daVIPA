@@ -832,6 +832,7 @@ def project_time_line(row: dict) -> Optional[str]:
 class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
     """Projects as cards, or the SubSegments or Categories they belong to."""
 
+    NOTICE_WRAPLENGTH = 800
     CARD_WIDTH = 235
     CARD_HEIGHT = 280
     SPLITTER_WIDTH = 8
@@ -914,8 +915,10 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
 
         self._build()
         # MOD-M1: below both panels, so a refusal does not resize them.
-        self.create_status_line(row=2, column=0, sticky="ew",
-                                padx=12, pady=(0, 8))
+        notice = self.create_status_line(row=2, column=0, sticky="ew",
+                                         padx=12, pady=(0, 8))
+        # A refused group delete lists its blockers, which can take several lines.
+        notice.configure(wraplength=self.NOTICE_WRAPLENGTH, justify="left")
         self.refresh()
 
     def _build(self):
@@ -1755,11 +1758,20 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
         ).grid(row=0, column=0, padx=ITEM_CHECKBOX_PAD_PX, pady=4, sticky="w")
 
     def add_project(self):
-        category_id = self.level_bar.active_category_id
+        category = self.level_bar.category_row()
+        ape_id = None
+        if category:
+            ape_id = self.db_manager.get_default_ape_for_category(category["id"])
+            if ape_id is None:
+                # The editor would fall back to some other Category's.
+                self.set_status(
+                    f"{category['name']} has no plan element yet, so it cannot "
+                    "take a project. Add one in Vision Planning, under Annual "
+                    "Plan Elements.", "warning")
+                return
+        self.set_status("")
         dialog = ProjectBoardEditorDialog(
-            self, self.db_manager,
-            default_ape_id=(self.db_manager.get_default_ape_for_category(category_id)
-                            if category_id else None))
+            self, self.db_manager, default_ape_id=ape_id)
         self.wait_window(dialog)
         if dialog.result in (None, "__cancel__"):
             return
