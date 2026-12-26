@@ -452,6 +452,34 @@ def test_phb_m3c_starter_rule(manager):
     assert _tree(manager)["project_boards"] == []
 
 
+def test_phb_m3c_a_renamed_groups_starter_still_goes_with_it(manager):
+    """The starter's title follows a rename; a title the user typed does not."""
+    board_id = _starter(manager)
+    dbm = manager.db_manager
+    mine = _project(manager, "My own title",
+                    dbm.get_project_board(board_id).annual_plan_element_id)
+    category = _by_name(manager.get_category_groups())["Fitness"]
+    manager.update_vision_category(category["id"], "Strength", "", "", "")
+    assert dbm.get_project_board(board_id).title == (
+        f"{_two_segments(manager)[0]}|Health|Strength")
+    assert dbm.get_project_board(mine).title == "My own title"
+
+    dbm.delete_project_board(mine)
+    assert manager.delete_vision_category(category["id"]) is True
+    assert dbm.get_project_board(board_id) is None
+
+
+def test_phb_m3c_plan_lists_vision_elements_with_text(manager):
+    _starter(manager)
+    category = _by_name(manager.get_category_groups())["Fitness"]["id"]
+    assert manager.get_group_delete_plan(category_id=category)["vision_texts"] == []
+    manager.db.conn.execute(
+        "UPDATE vision_elements SET vision_text = 'run a marathon'")
+    manager.db.conn.commit()
+    assert manager.get_group_delete_plan(category_id=category)["vision_texts"] == [
+        f"{_two_segments(manager)[0]}|Health|Fitness"]
+
+
 @pytest.mark.parametrize("field, value", [
     ("title", "Renamed"), ("status", "pending"), ("status", "completed"),
     ("status", "canceled"), ("notes", "a note"),

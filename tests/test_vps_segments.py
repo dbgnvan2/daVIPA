@@ -416,3 +416,60 @@ def test_bc3_a_single_non_vision_table_blocks_deletion_on_its_own(vps, label, ta
     assert deleted is False, f"a segment referenced only by {table} was deleted"
     assert counts == {label: 1}, (
         f"expected exactly {label}, got {counts} — the check is not per-table")
+
+
+# ------------------------------------------- deletes that lost data (PHB sweep)
+
+def _with_category(vps, name="Holds groups"):
+    """A segment holding one SubSegment and Category, and no plan elements."""
+    settings_id = vps.create_segment(name, "desc", "#123456", 94)
+    vps.add_subsegment(name, "Sub", vision_text="kept text")
+    vps.add_category(name, "Sub", "Cat", create_plan=False)
+    vision_id = next(s["id"] for s in vps.get_vision_segments_admin()
+                     if s["name"] == name)
+    return settings_id, vision_id
+
+
+def test_phb_segment_with_subsegments_is_not_deleted(vps):
+    """Repeating the delete used to cascade through the whole segment."""
+    settings_id, vision_id = _with_category(vps)
+    assert vps.delete_segment(settings_id) == (False, {"SubSegments": 1})
+    for _attempt in range(2):
+        assert vps.delete_vision_segment_admin(vision_id) is False
+    assert vps.get_segment(settings_id) is not None
+    assert len(vps.get_vision_subsegments("Holds groups")) == 1
+
+    # With its settings row already gone, the raw delete must refuse as well.
+    vps.db.conn.execute(
+        "DELETE FROM segment_descriptions WHERE id = ?", (settings_id,))
+    vps.db.conn.commit()
+    assert vps.delete_vision_segment_admin(vision_id) is False
+
+
+def test_phb_an_empty_segment_goes_in_one_delete(vps):
+    settings_id, vision_id = _with_category(vps)
+    vps.delete_vision_subsegment(vps.get_vision_subsegments("Holds groups")[0]["id"])
+    assert vps.delete_vision_segment_admin(vision_id) is True
+    assert vps.get_segment(settings_id) is None
+    assert vision_id not in {s["id"] for s in vps.get_vision_segments_admin()}
+
+
+@pytest.mark.parametrize("answer", [False, True])
+def test_phb_settings_asks_before_deleting_a_segment(vps, monkeypatch, answer):
+    from tkinter import messagebox
+    from types import SimpleNamespace
+
+    segment_id = vps.create_segment("Unused", "desc", "#123456", 93)
+    seen = []
+
+    def ask(*_args, **_kwargs):
+        seen.append(vps.get_segment(segment_id) is not None)
+        return answer
+    monkeypatch.setattr(messagebox, "askyesno", ask)
+    screen = SimpleNamespace(
+        app=SimpleNamespace(vps_manager=vps), vps_segments_status_label=None,
+        _set_status=lambda *_a: None, refresh_segments_list=lambda: None,
+        refresh_subsegments_list=lambda: None)
+    SettingsScreen.delete_segment(screen, {"id": segment_id, "name": "Unused"})
+    assert seen == [True], "the segment was gone before the question"
+    assert (vps.get_segment(segment_id) is None) is answer
