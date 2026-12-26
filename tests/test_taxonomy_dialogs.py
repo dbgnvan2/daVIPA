@@ -152,6 +152,8 @@ def test_phb_m5f_delete_confirmation(screen, vps, segment, asked):
     vps.add_subsegment(segment, "Health")
     cat_id = vps.add_category(segment, "Health", "Fitness")
     plan = vps.get_group_delete_plan(category_id=cat_id)["plan_elements"][0]
+    vps.db.conn.execute("UPDATE vision_elements SET vision_text = 'run far'")
+    vps.db.conn.commit()
 
     asked.answer = False
     screen.delete_category({"id": cat_id})
@@ -160,6 +162,7 @@ def test_phb_m5f_delete_confirmation(screen, vps, segment, asked):
     question = asked.questions[0]
     assert f"{plan['year']}: {segment}|Health|Fitness" in question
     assert "starter" in question
+    assert "Vision Element text deleted with it" in question
 
     asked.answer = True
     screen.delete_category({"id": cat_id})

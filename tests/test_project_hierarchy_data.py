@@ -10,6 +10,7 @@ import pytest
 
 from src.getmoredone.models import (
     ActionItem, ProjectBoard, ProjectBoardLink, ProjectBoardStatus)
+from src.getmoredone.rank_order import moved_to
 from src.getmoredone.vps_manager import (
     ProjectBoardsAttachedError, VPSManager)
 from src.getmoredone.vps_manager_groups import GroupHasDependentsError
@@ -590,3 +591,10 @@ def test_phb_m3g_duplicate_refused(manager):
     manager.add_subsegment(second, "Health")
     manager.add_category(second, "Health", "Fitness")
     assert len(manager.get_category_groups()) == 2
+
+
+@pytest.mark.parametrize("source, target, expected", [
+    ("a", "c", "bca"), ("a", "b", "bac"), ("c", "a", "cab"), ("b", "a", "bac")])
+def test_phb_m5g_drop_position(source, target, expected):
+    """The dropped card takes the target's place, the last one included."""
+    assert "".join(moved_to(list("abc"), source, target)) == expected

@@ -748,6 +748,10 @@ def test_spcs3_the_unwrapping_row_fits_the_default_window(projects_screen):
         info = child.grid_info() or {}
         if not info or int(info["row"]) != wrap.control_row:
             continue
+        # A wrapped control is still the toolbar's child, but is gridded in
+        # the wrap frame, at that frame's own row 0.
+        if info["in"] is not wrap.toolbar:
+            continue
         if int(info["column"]) > wrap.spacer_col:
             continue
         measured.append(int(info["column"]))

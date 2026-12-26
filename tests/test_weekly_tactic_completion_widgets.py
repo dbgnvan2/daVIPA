@@ -42,6 +42,7 @@ for _entry in (str(_ROOT), str(_ROOT / "src")):
 import customtkinter as ctk  # noqa: E402
 import pytest  # noqa: E402
 
+from src.getmoredone.app_settings import AppSettings  # noqa: E402
 from src.getmoredone.models import ActionItem, ProjectBoard, Status  # noqa: E402
 from tests.display_capabilities import require  # noqa: E402
 from src.getmoredone.screens.week_collision_notice import (  # noqa: E402
@@ -62,7 +63,8 @@ _SCREENS = _ROOT / "src" / "getmoredone" / "screens"
 # HierarchicalScreen.complete_item exists and is guarded but has no caller, so
 # there is nothing on that screen for this file to press (WTP-A8).
 SCREENS_WITH_A_CONTROL = {"all_items.py", "item_editor.py",
-                          "project_boards.py", "today.py", "upcoming.py"}
+                          "project_board_groups.py", "project_boards.py",
+                          "today.py", "upcoming.py"}
 
 
 # --------------------------------------------------------------- the world ----
@@ -81,13 +83,16 @@ def root():
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, monkeypatch):
     """A Weekly Tactic with two open children, dated today.
 
     Today's real date, because TodayScreen and UpcomingScreen filter on the
     clock: a fixed date would put the row on neither screen and the test would
     be measuring the date, not the guard.
     """
+    # The Project Board saves its level, which must not reach the next test.
+    monkeypatch.setattr(AppSettings, "get_settings_path",
+                        classmethod(lambda cls: tmp_path / "settings.json"))
     vps = make_vps(tmp_path)
     ape_id = seed_ape(vps)
     today = date.today().isoformat()
@@ -252,6 +257,18 @@ def _project_boards(root, vps, item_ids):
     return screen
 
 
+def _project_board_groups(root, vps):
+    """The Category level's panel, which lists the items under "No project"."""
+    from src.getmoredone.screens.project_boards import ProjectBoardsScreen
+    screen = _packed(ProjectBoardsScreen(root, vps.db_manager, _app(vps)))
+    screen.level_bar.show("categories")
+    # seed_ape's Category; the new database has its own ones as well.
+    screen.select_group(next(
+        g["id"] for g in screen.group_rows if g["name"] == "Blog"))
+    screen.update_idletasks()
+    return screen
+
+
 def _item_editor(root, vps, item_id):
     from src.getmoredone.screens.item_editor import ItemEditorDialog
     dialog = ItemEditorDialog(root, vps.db_manager, item_id,
@@ -272,6 +289,8 @@ BUILDERS = {
     "upcoming": lambda root, vps, tactic, children: _upcoming(root, vps),
     "project_boards": lambda root, vps, tactic, children: _project_boards(
         root, vps, [tactic.id] + [child.id for child in children]),
+    "project_board_groups": lambda root, vps, tactic, children:
+        _project_board_groups(root, vps),
     "item_editor": lambda root, vps, tactic, children: _item_editor(
         root, vps, tactic.id),
 }
@@ -459,12 +478,13 @@ def test_wtpw_the_screens_with_a_completion_control_are_pinned():
     ``done_action`` is covered by neither; the pin's reach stops where its
     predicate does.
 
-    Five screens, not the seven guarded call sites that
+    Six modules, not the seven guarded call sites that
     tests/test_weekly_tactic_completion_surfaces.py pins: the timer is
     excluded as above, and ``HierarchicalScreen.complete_item`` has no caller
-    anywhere in src (WTP-A8). Of the five, three wire a row checkbox (today,
-    all_items, upcoming) and two wire a Complete button (project_boards at
-    1532, item_editor at 487). A project board row also carries a checkbox,
+    anywhere in src (WTP-A8). Of the six, three wire a row checkbox (today,
+    all_items, upcoming) and three wire a Complete button (project_boards,
+    item_editor, and project_board_groups, whose button calls
+    ``ProjectBoardsScreen.complete_item``). A project board row also carries a checkbox,
     but that one toggles the screen's selection set through
     ``_on_item_checkbox_changed`` and completes nothing.
 
