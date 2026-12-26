@@ -1405,18 +1405,8 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
         for idx in range(6):
             actions.grid_columnconfigure(idx, weight=1)
 
-        ctk.CTkButton(
-            actions,
-            text="" if self.edit_icon_image else self.ICON_EDIT,
-            image=self.edit_icon_image,
-            width=self.ACTION_BUTTON_WIDTH,
-            height=self.ACTION_BUTTON_HEIGHT,
-            font=ctk.CTkFont(size=self.ACTION_ICON_FONT_SIZE, weight="bold"),
-            command=lambda b=row["id"]: self.edit_project(b),
-            fg_color="#FACC15",
-            hover_color="#EAB308",
-            text_color="#B91C1C",
-            border_width=0,
+        self._create_edit_button(
+            actions, lambda b=row["id"]: self.edit_project(b),
         ).grid(row=0, column=0, padx=2, pady=2, sticky="ew")
         ctk.CTkButton(
             actions,
@@ -1469,6 +1459,25 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
 
         self._bind_note_clicks(card, row["id"], actions)
         return card
+
+    def _create_edit_button(self, parent, command) -> ctk.CTkButton:
+        """The pencil button, the same on project and group cards.
+
+        Tests: tests/test_project_board_levels.py::test_phb_m5e_same_pencil_as_projects
+        """
+        return ctk.CTkButton(
+            parent,
+            text="" if self.edit_icon_image else self.ICON_EDIT,
+            image=self.edit_icon_image,
+            width=self.ACTION_BUTTON_WIDTH,
+            height=self.ACTION_BUTTON_HEIGHT,
+            font=ctk.CTkFont(size=self.ACTION_ICON_FONT_SIZE, weight="bold"),
+            command=command,
+            fg_color="#FACC15",
+            hover_color="#EAB308",
+            text_color="#B91C1C",
+            border_width=0,
+        )
 
     def _render_detail(self):
         for child in self.items_frame.winfo_children():

@@ -157,17 +157,22 @@ class GroupBoardMixin:
         actions = ctk.CTkFrame(card, fg_color="transparent")
         actions.grid(row=3, column=0, sticky="ew", padx=metrics["pad_x"],
                      pady=(4, metrics["pad_bottom"]))
-        for index, (text, command) in enumerate((
-                ("Open", self.open_group),
-                (self.ICON_EDIT, self.edit_group),
-                (self.ICON_DELETE, self.delete_group))):
-            actions.grid_columnconfigure(index, weight=1)
-            ctk.CTkButton(
+        actions.grid_columnconfigure((0, 1, 2), weight=1)
+
+        def text_button(text, command):
+            return ctk.CTkButton(
                 actions, text=text, width=self.ACTION_BUTTON_WIDTH,
-                height=self.ACTION_BUTTON_HEIGHT,
-                command=lambda act=command, g=group["id"]: act(g),
-                **button_style("secondary"),
-            ).grid(row=0, column=index, padx=2, pady=2, sticky="ew")
+                height=self.ACTION_BUTTON_HEIGHT, command=command,
+                **button_style("secondary"))
+
+        # Made left to right, so the Tab key follows the same order.
+        for index, button in enumerate((
+                text_button("Open", lambda: self.open_group(group["id"])),
+                self._create_edit_button(
+                    actions, lambda: self.edit_group(group["id"])),
+                text_button(self.ICON_DELETE,
+                            lambda: self.delete_group(group["id"])))):
+            button.grid(row=0, column=index, padx=2, pady=2, sticky="ew")
 
         self._bind_note_clicks(card, group["id"], actions)
         self._bind_double_click(card, group["id"], actions)
