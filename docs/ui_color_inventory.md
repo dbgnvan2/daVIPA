@@ -227,7 +227,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_schema.py:1164` | `('seg-6', 'Recreation', 'Hobbies and leisure activities', '#00BCD4', 6),` |
+| `src/getmoredone/vps_schema.py:1185` | `('seg-6', 'Recreation', 'Hobbies and leisure activities', '#00BCD4', 6),` |
 
 ### `#00c800`
 
@@ -257,7 +257,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_manager.py:220` | ``` ``#+12345`` raised nothing and derived ``#0B368D`` from a ``` |
+| `src/getmoredone/vps_manager.py:221` | ``` ``#+12345`` raised nothing and derived ``#0B368D`` from a ``` |
 
 ### `#0d9488`
 
@@ -269,7 +269,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
+| `src/getmoredone/vps_manager.py:1515` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 
 ### `#100f47`
 
@@ -290,7 +290,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
+| `src/getmoredone/vps_manager.py:1515` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 
 ### `#111111`
 
@@ -332,7 +332,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
+| `src/getmoredone/vps_manager.py:1515` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 
 ### `#154b75`
 
@@ -476,7 +476,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_schema.py:1160` | `('seg-2', 'Purposeful Activity', 'Career, work, and meaningful projects', '#2196F3', 2),` |
+| `src/getmoredone/vps_schema.py:1181` | `('seg-2', 'Purposeful Activity', 'Career, work, and meaningful projects', '#2196F3', 2),` |
 
 ### `#223247`
 
@@ -651,9 +651,9 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | `src/getmoredone/screens/settings_vsp_segments.py:13` | `DEFAULT_INDICATOR_COLOR = "#334155"` |
 | `src/getmoredone/screens/vision_segments.py:14` | `DEFAULT_SWATCH_COLOR = "#334155"` |
 | `src/getmoredone/screens/vision_segments.py:401` | `color_row, color = self._color_input(f, (row or {}).get("color_hex", "#334155"))` |
-| `src/getmoredone/vps_manager.py:1433` | `color_map[name] = row["color_hex"] or "#334155"` |
-| `src/getmoredone/vps_manager.py:1443` | `color = (row["color_hex"] or "").strip() or "#334155"` |
-| `src/getmoredone/vps_manager_taxonomy.py:1010` | `COALESCE(sd.color_hex, '#334155') AS color_hex,` |
+| `src/getmoredone/vps_manager.py:1434` | `color_map[name] = row["color_hex"] or "#334155"` |
+| `src/getmoredone/vps_manager.py:1444` | `color = (row["color_hex"] or "").strip() or "#334155"` |
+| `src/getmoredone/vps_manager_taxonomy.py:1012` | `COALESCE(sd.color_hex, '#334155') AS color_hex,` |
 | `themes/grey.json:35` | `"#334155"` |
 | `themes/grey.json:87` | `"#334155"` |
 | `themes/grey.json:120` | `"#334155"` |
@@ -899,7 +899,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_schema.py:1159` | `('seg-1', 'Health', 'Physical and mental wellbeing', '#4CAF50', 1),` |
+| `src/getmoredone/vps_schema.py:1180` | `('seg-1', 'Health', 'Physical and mental wellbeing', '#4CAF50', 1),` |
 
 ### `#4e0157`
 
@@ -1024,9 +1024,9 @@ Each row is from grep output and includes `file:line` and a short snippet.
 |---|---|
 | `src/getmoredone/screens/settings_vsp_segments.py:258` | `color_hex = subsegment.get("color_hex") or "#64748B"` |
 | `src/getmoredone/screens/settings_vsp_segments.py:288` | `initial = subsegment.get("color_hex") or "#64748B"` |
-| `src/getmoredone/vps_manager.py:160` | `DEFAULT_SUBSEGMENT_BASE = "#64748B"` |
-| `src/getmoredone/vps_manager.py:1511` | `return "#64748B"` |
-| `src/getmoredone/vps_manager_taxonomy.py:396` | `sub_color = (sub_row["color_hex"] if sub_row else "") or "#64748B"` |
+| `src/getmoredone/vps_manager.py:161` | `DEFAULT_SUBSEGMENT_BASE = "#64748B"` |
+| `src/getmoredone/vps_manager.py:1512` | `return "#64748B"` |
+| `src/getmoredone/vps_manager_taxonomy.py:397` | `sub_color = (sub_row["color_hex"] if sub_row else "") or "#64748B"` |
 
 ### `#67220b`
 
@@ -1043,7 +1043,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_schema.py:1167` | `('seg-9', 'Personal Growth', 'Self-improvement and spirituality', '#673AB7', 9),` |
+| `src/getmoredone/vps_schema.py:1188` | `('seg-9', 'Personal Growth', 'Self-improvement and spirituality', '#673AB7', 9),` |
 
 ### `#6825e8`
 
@@ -1292,7 +1292,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
+| `src/getmoredone/vps_manager.py:1515` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 | `themes/purple.json:34` | `"#8B5CF6",` |
 | `themes/purple.json:86` | `"#8B5CF6",` |
 | `themes/purple.json:119` | `"#8B5CF6",` |
@@ -1307,7 +1307,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_schema.py:1165` | `('seg-7', 'Contribution', 'Giving back and community involvement', '#8BC34A', 7),` |
+| `src/getmoredone/vps_schema.py:1186` | `('seg-7', 'Contribution', 'Giving back and community involvement', '#8BC34A', 7),` |
 
 ### `#8f4000`
 
@@ -1479,7 +1479,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_schema.py:1161` | `('seg-3', 'Skills - Cognitive', 'Learning and intellectual development', '#9C27B0', 3),` |
+| `src/getmoredone/vps_schema.py:1182` | `('seg-3', 'Skills - Cognitive', 'Learning and intellectual development', '#9C27B0', 3),` |
 
 ### `#9c4fa2`
 
@@ -1563,9 +1563,9 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | `src/getmoredone/color_contrast.py:50` | ```exception. A three-digit ``#ABC`` is expanded, because that is a form people``` |
 | `src/getmoredone/screens/vps_segment_editor.py:221` | ```Accepts ``#abc`` and a missing ``#``, which the old check refused --``` |
 | `src/getmoredone/screens/vps_segment_editor.py:245` | ```# text. ``validate_color`` accepts ``#abc`` and a missing ``#``, and``` |
-| `src/getmoredone/vps_manager.py:206` | ``` ``normalize_hex_color`` expands ``#abc`` and supplies a missing ``#``. ``` |
+| `src/getmoredone/vps_manager.py:207` | ``` ``normalize_hex_color`` expands ``#abc`` and supplies a missing ``#``. ``` |
 | `src/getmoredone/vps_manager_taxonomy.py:356` | ```# typed; once that gate reads ``#abc`` and ``abcdef``, both became``` |
-| `src/getmoredone/vps_manager_taxonomy.py:449` | ```gate reads ``#abc``, storing the text as given would write a``` |
+| `src/getmoredone/vps_manager_taxonomy.py:451` | ```gate reads ``#abc``, storing the text as given would write a``` |
 
 ### `#ac5515`
 
@@ -1926,7 +1926,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_schema.py:1163` | `('seg-5', 'Relationships', 'Personal and professional connections', '#E91E63', 5),` |
+| `src/getmoredone/vps_schema.py:1184` | `('seg-5', 'Relationships', 'Personal and professional connections', '#E91E63', 5),` |
 
 ### `#e99fed`
 
@@ -1993,7 +1993,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/theme.py:452` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
-| `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
+| `src/getmoredone/vps_manager.py:1515` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 
 ### `#ef7292`
 
@@ -2062,7 +2062,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/theme.py:422` | `"Annual Initiative": "#F59E0B",` |
-| `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
+| `src/getmoredone/vps_manager.py:1515` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 
 ### `#f5a6be`
 
@@ -2102,7 +2102,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 | File:Line | Snippet |
 |---|---|
 | `src/getmoredone/theme.py:452` | `return ("#00C800", "#FFD54F", "#3B82F6", "#EF4444", "#A855F7", "#F97316")` |
-| `src/getmoredone/vps_manager.py:1514` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
+| `src/getmoredone/vps_manager.py:1515` | `palette = ["#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6", "#F97316"]` |
 
 ### `#f9f5ff`
 
@@ -2226,7 +2226,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_schema.py:1162` | `('seg-4', 'Wealth Creation', 'Financial growth and management', '#FF9800', 4),` |
+| `src/getmoredone/vps_schema.py:1183` | `('seg-4', 'Wealth Creation', 'Financial growth and management', '#FF9800', 4),` |
 
 ### `#ff9e9e`
 
@@ -2251,7 +2251,7 @@ Each row is from grep output and includes `file:line` and a short snippet.
 
 | File:Line | Snippet |
 |---|---|
-| `src/getmoredone/vps_schema.py:1166` | `('seg-8', 'Travel', 'Exploration and adventure', '#FFC107', 8),` |
+| `src/getmoredone/vps_schema.py:1187` | `('seg-8', 'Travel', 'Exploration and adventure', '#FFC107', 8),` |
 
 ### `#ffc1f4`
 

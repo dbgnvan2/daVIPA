@@ -1,6 +1,7 @@
 # Spec and plan: SubSegment and Category boards on the Project Board (PHB)
 
-Awaiting approval. No code is written. PHB-D1 and PHB-D2 need a decision.
+Approved 2026-12-25, with PHB-D1 and PHB-D2 as recommended. Built one step at a
+time, in the order below.
 
 ## What was asked
 
@@ -51,7 +52,7 @@ down through Categories to Projects and their tasks.
   `action_items.annual_plan_element_id` has no foreign key, so the item is left
   pointing at a deleted APE.
 
-## Decisions needed
+## Decisions on starter projects
 
 **PHB-D1: may Delete remove an untouched starter project?**
 Under "only when empty" alone, a Category with an APE could never be deleted:
@@ -118,8 +119,8 @@ No new dependency.
 
 ## Acceptance criteria and tests
 
-Data tests go in `tests/test_project_hierarchy_data.py`, screen tests in
-`tests/test_project_hierarchy_ui.py`. Each test name starts with its ID, as in
+Data tests go in `tests/test_project_hierarchy_data.py`. Screen tests go in a
+second file, added in step 4. Each test name starts with its ID, as in
 `test_phb_m1a_...`.
 
 | ID | Criterion | Test |

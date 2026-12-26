@@ -6,6 +6,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from . import rank_order
 from .models import ProjectBoard, ProjectBoardLink, ProjectBoardStatus
 
 
@@ -784,14 +785,17 @@ class DBManagerProjectBoardsMixin:
         return created
 
     def set_project_board_order(self, ordered_ids: List[str]):
-        """Persist a left-to-right, top-to-bottom project note order."""
-        now = datetime.now().isoformat()
-        for idx, board_id in enumerate(ordered_ids):
-            self.db.conn.execute(
-                "UPDATE project_boards SET display_order = ?, updated_at = ? WHERE id = ?",
-                (idx, now, board_id),
-            )
-        self.db.conn.commit()
+        """Persist a left-to-right, top-to-bottom project note order.
+
+        Purpose: Save a drag. Projects not in the list are hidden by a filter,
+                 and keep the rank they have.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M1.C
+        Tests:   tests/test_project_hierarchy_data.py::test_phb_m1c_hidden_projects_keep_rank
+        """
+        with self.transaction():
+            rank_order.reorder_visible(
+                self.db.conn, "project_boards",
+                rank_order.PROJECT_TIE_BREAK, ordered_ids)
 
     def _next_project_board_order(self) -> int:
         row = self.db.conn.execute(
@@ -800,25 +804,9 @@ class DBManagerProjectBoardsMixin:
         return int(row["max_order"]) + 1 if row else 0
 
     def _normalize_project_board_order(self):
-        rows = self.db.conn.execute("""
-            SELECT id, display_order
-            FROM project_boards
-            ORDER BY
-                CASE WHEN display_order IS NULL THEN 1 ELSE 0 END,
-                display_order ASC,
-                created_at ASC,
-                title COLLATE NOCASE ASC
-        """).fetchall()
-        needs_update = any(row["display_order"] is None or idx != row["display_order"] for idx, row in enumerate(rows))
-        if not needs_update:
-            return
-        now = datetime.now().isoformat()
-        for idx, row in enumerate(rows):
-            self.db.conn.execute(
-                "UPDATE project_boards SET display_order = ?, updated_at = ? WHERE id = ?",
-                (idx, now, row["id"]),
-            )
-        self.db.conn.commit()
+        if rank_order.renumber(self.db.conn, "project_boards",
+                               rank_order.PROJECT_TIE_BREAK):
+            self.db.conn.commit()
 
     # The two row mappers that used to live here — _row_to_project_board and
     # _row_to_project_board_link — were shadowed by identically named methods on

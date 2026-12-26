@@ -13,6 +13,7 @@ import sqlite3
 from datetime import datetime
 from typing import List, Optional, Tuple
 
+from . import rank_order
 from .date_utils import MONTHS_OF_QUARTER
 from .weekly_tactic_logging import get_weekly_tactic_logger
 
@@ -370,6 +371,8 @@ class VPSSchema:
         # SEED DATA - Default Life Segments
         # ========================================================================
         VPSSchema._seed_segment_descriptions(conn)
+
+        VPSSchema._extend_group_order(conn)
 
         conn.commit()
 
@@ -925,6 +928,24 @@ class VPSSchema:
             conn.execute("ALTER TABLE vision_categories ADD COLUMN description TEXT")
         if "color_hex" not in table_columns["vision_categories"]:
             conn.execute("ALTER TABLE vision_categories ADD COLUMN color_hex TEXT")
+
+    @staticmethod
+    def _extend_group_order(conn: sqlite3.Connection):
+        """Add a hand-set rank to SubSegments and Categories, and fill it in.
+
+        Purpose: Order the cards on the SubSegment and Category boards. Runs
+                 last, so rows the legacy migration inserted are ranked too.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M1.A
+        Tests:   tests/test_project_hierarchy_data.py::test_phb_m1a_migration_keeps_rows_and_repeats
+        """
+        for table, tie_break in (
+            ("vision_subsegments", rank_order.SUBSEGMENT_TIE_BREAK),
+            ("vision_categories", rank_order.CATEGORY_TIE_BREAK),
+        ):
+            columns = [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
+            if "display_order" not in columns:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN display_order INTEGER")
+            rank_order.renumber(conn, table, tie_break)
 
     @staticmethod
     def _extend_week_actions(conn: sqlite3.Connection):

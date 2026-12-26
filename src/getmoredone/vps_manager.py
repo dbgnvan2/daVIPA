@@ -26,6 +26,7 @@ from . import weekly_tactic_titles
 from .weekly_tactic import LINK_PREDICATE_SQL
 from .models import ActionItem, Status
 from .paths import app_data_dir_path
+from .vps_manager_groups import VPSGroupsMixin
 from .vps_manager_planning import VPSPlanningMixin
 from .vps_manager_taxonomy import VPSTaxonomyMixin, VisionElementHasDependentsError
 
@@ -81,7 +82,7 @@ def _get_weekly_debug_logger() -> logging.Logger:
     return get_weekly_tactic_logger()
 
 
-class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin):
+class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
     """Manages all VSP database operations."""
 
     def __init__(self, db_path: Optional[str] = None, db_manager: Optional[DatabaseManager] = None):

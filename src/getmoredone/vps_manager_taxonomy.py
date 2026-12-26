@@ -361,7 +361,8 @@ class VPSTaxonomyMixin:
 
         sub_id = f"vss-{uuid4().hex[:8]}"
         self.db.conn.execute(
-            "INSERT INTO vision_subsegments (id, segment_id, name, color_hex, description, vision_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO vision_subsegments (id, segment_id, name, color_hex, description, vision_text, created_at, updated_at, display_order) "
+            "SELECT ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(MAX(display_order), -1) + 1 FROM vision_subsegments",
             (sub_id, segment_id, norm, chosen_color, (description or "").strip(), (vision_text or "").strip(), now, now)
         )
         return sub_id
@@ -401,7 +402,8 @@ class VPSTaxonomyMixin:
         chosen_color = normalize_hex_color(color_hex) or default_color
         cat_id = f"vct-{uuid4().hex[:8]}"
         self.db.conn.execute(
-            "INSERT INTO vision_categories (id, subsegment_id, name, color_hex, description, vision_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO vision_categories (id, subsegment_id, name, color_hex, description, vision_text, created_at, updated_at, display_order) "
+            "SELECT ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(MAX(display_order), -1) + 1 FROM vision_categories",
             (cat_id, subsegment_id, norm, chosen_color, (description or "").strip(), (vision_text or "").strip(), now, now)
         )
         return cat_id

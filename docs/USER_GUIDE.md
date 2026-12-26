@@ -272,7 +272,7 @@ Board behavior:
 - **Rank box** — What: A prominent number in the upper-left shows the board order position. Why: Make manual ordering obvious after dragging cards.
 - **Body** — What: Shows the project title, full next step (bolded), and as many notes as will fit. Why: Keep strategic work visible on the board without manual setup.
 - **Click a note** — What: Selects the note and loads its detail panel. Why: Prevent accidental opens while still supporting drag reordering.
-- **Drag notes** — What: Reorders notes left-to-right, top-to-bottom. Why: Let you organize the board visually.
+- **Drag notes** — What: Reorders notes left-to-right, top-to-bottom. Projects hidden by a search or a status box keep their rank; only the notes you can see trade places. Why: Let you organize the board visually.
 - **Board divider** — What: Drag the vertical divider between the board and detail panel. Why: Make the board wider or narrower.
 - **Note Size slider** — What: Resizes all notes together. Why: Fit more notes on the board or make them easier to read.
 - **Compact Height** — What: Reduces note height. Why: Fit more notes vertically.
