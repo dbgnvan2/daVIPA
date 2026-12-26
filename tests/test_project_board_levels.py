@@ -105,6 +105,13 @@ def _button(widget, text, index=0):
     return [b for b in _all(widget, ctk.CTkButton) if b.cget("text") == text][index]
 
 
+def _pencil(screen, card):
+    """The card's one button showing the pencil image."""
+    [button] = [b for b in _all(card, ctk.CTkButton)
+                if b.cget("image") is screen.edit_icon_image is not None]
+    return button
+
+
 def _pick(combo, label):
     """Choose a dropdown entry the way the menu does."""
     assert label in combo.cget("values")
@@ -392,12 +399,26 @@ def _fill_and_save(dialog, name, vision="new vision"):
 def test_phb_m5e_edit_and_rename(screen, level, old):
     _level(screen, level)
     count = next(g["project_count"] for g in screen.group_rows if g["name"] == old)
-    _button(_card(screen, old), screen.ICON_EDIT).invoke()
+    _pencil(screen, _card(screen, old)).invoke()
     _fill_and_save(_dialog(screen), "Renamed")
     group = next(g for g in screen.group_rows if g["name"] == "Renamed")
     assert group["vision_text"] == "new vision"
     assert group["project_count"] == count >= 1
     assert old not in _shown(screen)
+
+
+@pytest.mark.parametrize("level", ["SubSegments", "Categories"])
+def test_phb_m5e_same_pencil_as_projects(screen, level):
+    def look():
+        pencil = _pencil(screen, next(iter(screen._card_frames.values())))
+        return {option: pencil.cget(option) for option in (
+            "text", "image", "width", "height", "fg_color", "hover_color",
+            "text_color", "border_width")}
+    _level(screen, "Projects")
+    project = look()
+    assert project["image"] is not None
+    _level(screen, level)
+    assert look() == project
 
 
 def test_phb_m5e_add_from_the_board(screen, world):
