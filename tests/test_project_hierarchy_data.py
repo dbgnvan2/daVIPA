@@ -7,7 +7,7 @@ import sqlite3
 
 import pytest
 
-from src.getmoredone.models import ProjectBoard, ProjectBoardStatus
+from src.getmoredone.models import ActionItem, ProjectBoard, ProjectBoardStatus
 from src.getmoredone.vps_manager import VPSManager
 from src.getmoredone.vps_schema import VPSSchema
 
@@ -187,3 +187,186 @@ def test_phb_m1d_group_order_persists(db_path, table, setter):
         assert _names(reopened.db.conn, table) == [names[2], names[1], names[0]]
     finally:
         reopened.close()
+
+
+# ------------------------------------------------------------------- M2
+
+def _plan(vps, subsegment, category, year=2026, segment=None):
+    """An Annual Plan Element, with no starter project."""
+    segment = segment or _two_segments(vps)[0]
+    vps.create_vision_subsegment(segment, subsegment)
+    element = vps.create_or_get_vision_element(segment, subsegment, category)
+    return vps.create_annual_records_from_vision_element(
+        year, element, ensure_project_board=False)["annual_plan_element_id"]
+
+
+def _project(vps, title, ape_id, status=ProjectBoardStatus.ACTIVE):
+    board_id = vps.db_manager.create_project_board(
+        ProjectBoard(title=title, annual_plan_element_id=ape_id))
+    if status != ProjectBoardStatus.ACTIVE:
+        vps.db_manager.set_project_board_status(board_id, status)
+    return board_id
+
+
+def _item(vps, title, ape_id=None):
+    item = ActionItem(who="Self", title=title, annual_plan_element_id=ape_id)
+    vps.db_manager.create_action_item(item, apply_defaults=False)
+    return item.id
+
+
+def _by_name(groups):
+    return {g["name"]: g for g in groups}
+
+
+def test_phb_m2a_group_fields_and_counts(manager):
+    segment = _two_segments(manager)[0]
+    ape = _plan(manager, "Health", "Fitness")
+    sub = _by_name(manager.get_subsegment_groups())["Health"]
+    cat = _by_name(manager.get_category_groups())["Fitness"]
+    manager.update_vision_subsegment(
+        sub["id"], "Health", "#112233", "sub description", "sub vision")
+    manager.update_vision_category(
+        cat["id"], "Fitness", "#445566", "cat description", "cat vision")
+    for status in (ProjectBoardStatus.ACTIVE, ProjectBoardStatus.PENDING,
+                   ProjectBoardStatus.COMPLETED, ProjectBoardStatus.CANCELED):
+        board = _project(manager, status, ape, status)
+        # Two items each: a count of joined rows would come out doubled.
+        for n in range(2):
+            manager.db_manager.link_action_item_to_project_board(
+                board, _item(manager, f"{status} {n}", ape))
+
+    sub = _by_name(manager.get_subsegment_groups())["Health"]
+    assert (sub["segment_name"], sub["color_hex"], sub["description"],
+            sub["vision_text"]) == (
+        segment, "#112233", "sub description", "sub vision")
+    cat = _by_name(manager.get_category_groups())["Fitness"]
+    assert (cat["segment_name"], cat["subsegment_name"], cat["subsegment_id"],
+            cat["color_hex"], cat["description"], cat["vision_text"]) == (
+        segment, "Health", sub["id"], "#445566", "cat description",
+        "cat vision")
+
+    for read in (manager.get_subsegment_groups, manager.get_category_groups):
+        for ticked, expected in (
+            ({}, 1),
+            ({"show_pending": True}, 2),
+            ({"show_completed": True}, 2),
+            ({"show_canceled": True}, 2),
+            ({"show_pending": True, "show_completed": True,
+              "show_canceled": True}, 4),
+        ):
+            group = read(**ticked)[0]
+            assert (group["project_count"],
+                    group["active_project_count"]) == (expected, 1), ticked
+
+
+def test_phb_m2a_groups_come_in_rank_order(manager):
+    _seed_groups(manager)
+    groups = manager.get_category_groups()
+    manager.set_category_order([g["id"] for g in reversed(groups)])
+    assert [g["id"] for g in manager.get_category_groups()] == [
+        g["id"] for g in reversed(groups)]
+    subs = manager.get_subsegment_groups()
+    manager.set_subsegment_order([g["id"] for g in reversed(subs)])
+    assert [g["id"] for g in manager.get_subsegment_groups()] == [
+        g["id"] for g in reversed(subs)]
+
+
+def test_phb_m2b_same_name_stays_separate(manager):
+    home = _project(manager, "Home admin", _plan(manager, "Home", "Admin"))
+    _project(manager, "Work admin 1", _plan(manager, "Work", "Admin"))
+    _project(manager, "Work admin 2", _plan(manager, "Work", "Admin"))
+
+    groups = [g for g in manager.get_category_groups() if g["name"] == "Admin"]
+    assert {g["subsegment_name"]: g["project_count"] for g in groups} == {
+        "Home": 1, "Work": 2}
+
+    by_sub = _by_name(manager.get_subsegment_groups())
+    only_home = manager.get_category_groups(subsegment_id=by_sub["Home"]["id"])
+    assert [g["subsegment_name"] for g in only_home] == ["Home"]
+    row = next(r for r in manager.db_manager.get_project_boards()
+               if r["id"] == home)
+    assert (row["subsegment_id"], row["category_id"]) == (
+        by_sub["Home"]["id"], only_home[0]["id"])
+
+
+def test_phb_m2c_years_together(manager):
+    _project(manager, "this year", _plan(manager, "Health", "Fitness", 2026))
+    _project(manager, "next year", _plan(manager, "Health", "Fitness", 2027))
+
+    for groups in (manager.get_subsegment_groups(), manager.get_category_groups()):
+        assert [g["project_count"] for g in groups] == [2]
+    rows = manager.db_manager.get_project_boards()
+    assert {r["ape_year"] for r in rows} == {2026, 2027}
+    assert len({r["category_id"] for r in rows}) == 1
+
+
+def test_phb_m2d_empty_groups_returned(manager):
+    segment = _two_segments(manager)[0]
+    _plan(manager, "Planned", "No project")
+    manager.create_vision_subsegment(segment, "Bare")
+    manager.create_vision_subsegment(segment, "Unplanned")
+    manager.create_vision_category(segment, "Unplanned", "No APE")
+
+    subs = manager.get_subsegment_groups()
+    cats = manager.get_category_groups()
+    assert {g["name"] for g in subs} == {"Planned", "Bare", "Unplanned"}
+    assert {g["name"] for g in cats} == {"No project", "No APE"}
+    assert {g["project_count"] for g in subs + cats} == {0}
+    assert {g["active_project_count"] for g in subs + cats} == {0}
+
+
+def test_phb_m2e_loose_items(manager):
+    fitness = _plan(manager, "Health", "Fitness", 2026)
+    fitness_next = _plan(manager, "Health", "Fitness", 2027)
+    diet = _plan(manager, "Health", "Diet")
+    admin = _plan(manager, "Work", "Admin")
+    _item(manager, "loose fitness", fitness)
+    _item(manager, "loose fitness 2027", fitness_next)
+    _item(manager, "loose diet", diet)
+    _item(manager, "loose admin", admin)
+    _item(manager, "no plan element")
+    manager.db_manager.link_action_item_to_project_board(
+        _project(manager, "P", fitness), _item(manager, "in a project", fitness))
+    done = _item(manager, "loose done", fitness)
+    manager.db_manager.complete_action_item(done)
+
+    def titles(**group):
+        return {i.title for i in manager.get_group_loose_items(**group)}
+
+    cats = _by_name(manager.get_category_groups())
+    subs = _by_name(manager.get_subsegment_groups())
+    in_fitness = {"loose fitness", "loose fitness 2027", "loose done"}
+    assert titles(category_id=cats["Fitness"]["id"]) == in_fitness
+    assert titles(category_id=cats["Diet"]["id"]) == {"loose diet"}
+    assert titles(subsegment_id=subs["Health"]["id"]) == in_fitness | {"loose diet"}
+    assert titles(subsegment_id=subs["Work"]["id"]) == {"loose admin"}
+    with pytest.raises(ValueError):
+        manager.get_group_loose_items()
+
+
+@pytest.mark.parametrize("status", [
+    ProjectBoardStatus.ACTIVE, ProjectBoardStatus.COMPLETED,
+    ProjectBoardStatus.CANCELED])
+def test_phb_m2f_no_second_year_starter(manager, status):
+    dbm = manager.db_manager
+    existing = _project(manager, "Real work", _plan(manager, "Health", "Fitness", 2026), status)
+    next_year = _plan(manager, "Health", "Fitness", 2027)
+    diet = _plan(manager, "Health", "Diet", 2027)
+
+    assert dbm.ensure_project_board_for_ape(next_year) == existing
+    assert dbm.ensure_project_boards_for_all_apes() == 1
+
+    owners = [r["annual_plan_element_id"] for r in dbm.db.conn.execute(
+        "SELECT annual_plan_element_id FROM project_boards")]
+    assert next_year not in owners
+    assert owners.count(diet) == 1
+    assert len(owners) == 2
+
+
+def test_phb_m2f_two_empty_years_get_one_starter(manager):
+    _plan(manager, "Health", "Fitness", 2026)
+    _plan(manager, "Health", "Fitness", 2027)
+    dbm = manager.db_manager
+    assert dbm.ensure_project_boards_for_all_apes() == 1
+    assert dbm.ensure_project_boards_for_all_apes() == 0
+    assert len(dbm.get_project_boards()) == 1
