@@ -4,11 +4,15 @@ Spec: docs/spec_2026-12-25_project_hierarchy_boards.md
 """
 
 import sqlite3
+from datetime import date
 
 import pytest
 
-from src.getmoredone.models import ActionItem, ProjectBoard, ProjectBoardStatus
-from src.getmoredone.vps_manager import VPSManager
+from src.getmoredone.models import (
+    ActionItem, ProjectBoard, ProjectBoardLink, ProjectBoardStatus)
+from src.getmoredone.vps_manager import (
+    ProjectBoardsAttachedError, VPSManager)
+from src.getmoredone.vps_manager_groups import GroupHasDependentsError
 from src.getmoredone.vps_schema import VPSSchema
 
 GROUP_TABLES = ("vision_subsegments", "vision_categories")
@@ -370,3 +374,191 @@ def test_phb_m2f_two_empty_years_get_one_starter(manager):
     assert dbm.ensure_project_boards_for_all_apes() == 1
     assert dbm.ensure_project_boards_for_all_apes() == 0
     assert len(dbm.get_project_boards()) == 1
+
+
+def test_phb_m2f_annual_delete_keeps_a_lone_real_project(manager):
+    """With no starter for the second year, a lone project can be real work."""
+    _project(manager, "Marathon 2026", _plan(manager, "Health", "Fitness", 2026))
+    lone = _project(manager, "Marathon 2027",
+                    _plan(manager, "Health", "Fitness", 2027))
+    element = manager.db.conn.execute("SELECT id FROM vision_elements").fetchone()["id"]
+
+    with pytest.raises(ProjectBoardsAttachedError, match="Marathon 2027"):
+        manager.delete_annual_records_for_vision_element(2027, element)
+    assert manager.db_manager.get_project_board(lone) is not None
+
+
+# ------------------------------------------------------------------- M3
+
+TREE = ("vision_subsegments", "vision_categories", "vision_elements",
+        "annual_vision_elements", "annual_plan_elements", "project_boards")
+
+
+def _tree(vps):
+    """Every row of the plan tree, to compare before and after."""
+    return {t: sorted(tuple(r) for r in vps.db.conn.execute(
+        f"SELECT * FROM {t}")) for t in TREE}
+
+
+def _delete_both_ways(vps, category, subsegment):
+    """The two deletes that must refuse alike."""
+    cat = _by_name(vps.get_category_groups())[category]["id"]
+    sub = _by_name(vps.get_subsegment_groups())[subsegment]["id"]
+    return ((vps.delete_vision_category, cat), (vps.delete_vision_subsegment, sub))
+
+
+@pytest.mark.parametrize("status", ProjectBoardStatus.ALL)
+def test_phb_m3a_delete_refused_for_project(manager, status):
+    _project(manager, "Marathon", _plan(manager, "Health", "Fitness", 2025), status)
+    before = _tree(manager)
+    for delete, group_id in _delete_both_ways(manager, "Fitness", "Health"):
+        with pytest.raises(GroupHasDependentsError, match="1 project.*Marathon"):
+            delete(group_id)
+    assert _tree(manager) == before
+
+
+@pytest.mark.parametrize("status", ["open", "completed", "canceled"])
+def test_phb_m3b_delete_refused_for_item(manager, status):
+    ape = _plan(manager, "Health", "Fitness", 2025)
+    for n in range(12):
+        _item(manager, f"task {n:02d}", ape)
+    manager.db.conn.execute("UPDATE action_items SET status = ?", (status,))
+    manager.db.conn.commit()
+    before = _tree(manager)
+    for delete, group_id in _delete_both_ways(manager, "Fitness", "Health"):
+        with pytest.raises(GroupHasDependentsError) as refused:
+            delete(group_id)
+        message = str(refused.value)
+        assert "12 action items" in message
+        assert "task 09" in message and "task 10" not in message
+        assert "and 2 more" in message
+    assert _tree(manager) == before
+
+
+def _starter(vps):
+    """A Category whose only project is the one the app made for it."""
+    ape = _plan(vps, "Health", "Fitness")
+    return vps.db_manager.ensure_project_board_for_ape(ape)
+
+
+def test_phb_m3c_starter_rule(manager):
+    """An untouched starter goes with its Category."""
+    _starter(manager)
+    cat = _by_name(manager.get_category_groups())["Fitness"]["id"]
+    plan = manager.get_group_delete_plan(category_id=cat)
+    assert [s["title"] for s in plan["starters"]] == [
+        f"{_two_segments(manager)[0]}|Health|Fitness"]
+    assert manager.delete_vision_category(cat) is True
+    assert _tree(manager)["project_boards"] == []
+
+
+@pytest.mark.parametrize("field, value", [
+    ("title", "Renamed"), ("status", "pending"), ("status", "completed"),
+    ("status", "canceled"), ("notes", "a note"),
+    ("next_step", "call"), ("start_date", "2026-01-01"),
+    ("end_date", "2026-01-01"), ("importance", 5), ("savor_count", 1),
+    ("link", None), ("item", None)])
+def test_phb_m3c_a_touched_starter_blocks(manager, field, value):
+    board_id = _starter(manager)
+    dbm = manager.db_manager
+    if field == "link":
+        dbm.add_project_board_link(
+            ProjectBoardLink(project_board_id=board_id, url="https://example.com"))
+    elif field == "item":
+        dbm.link_action_item_to_project_board(board_id, _item(manager, "no APE"))
+    else:
+        dbm.db.conn.execute(
+            f"UPDATE project_boards SET {field} = ? WHERE id = ?", (value, board_id))
+        dbm.db.conn.commit()
+    before = _tree(manager)
+    for delete, group_id in _delete_both_ways(manager, "Fitness", "Health"):
+        with pytest.raises(GroupHasDependentsError):
+            delete(group_id)
+    assert _tree(manager) == before
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_phb_m3d_delete_is_all_or_nothing(manager, which):
+    _starter(manager)
+    _plan(manager, "Health", "Fitness", 2027)
+    _project(manager, "Other", _plan(manager, "Work", "Admin"))
+    delete, group_id = _delete_both_ways(manager, "Fitness", "Health")[which]
+    table = ("vision_categories", "vision_subsegments")[which]
+    before = _tree(manager)
+
+    manager.db.conn.execute(
+        f"CREATE TRIGGER fail BEFORE DELETE ON {table} "
+        "BEGIN SELECT RAISE(ABORT, 'step failed'); END")
+    manager.db.conn.commit()
+    with pytest.raises(sqlite3.Error, match="step failed"):
+        delete(group_id)
+    assert _tree(manager) == before
+    manager.db.conn.execute("DROP TRIGGER fail")
+    manager.db.conn.commit()
+
+    assert delete(group_id) is True
+    after = _tree(manager)
+    assert {t: len(rows) for t, rows in after.items()} == {
+        "vision_subsegments": 1 + (which == 0), "vision_categories": 1,
+        "vision_elements": 1, "annual_vision_elements": 1,
+        "annual_plan_elements": 1, "project_boards": 1}
+    assert delete(group_id) is False
+
+
+def test_phb_m3f_add_category_creates_plan(manager):
+    segment = _two_segments(manager)[0]
+    manager.add_subsegment(segment, "Health", "#112233", "sub desc", "sub vision")
+    sub = _by_name(manager.get_subsegment_groups())["Health"]
+    assert (sub["color_hex"], sub["description"], sub["vision_text"]) == (
+        "#112233", "sub desc", "sub vision")
+
+    before = _tree(manager)
+    manager.db.conn.execute(
+        "CREATE TRIGGER fail BEFORE INSERT ON project_boards "
+        "BEGIN SELECT RAISE(ABORT, 'step failed'); END")
+    manager.db.conn.commit()
+    with pytest.raises(sqlite3.Error, match="step failed"):
+        manager.add_category(segment, "Health", "Fitness")
+    assert _tree(manager) == before
+    manager.db.conn.execute("DROP TRIGGER fail")
+    manager.db.conn.commit()
+
+    cat_id = manager.add_category(
+        segment, "Health", "Fitness", "#445566", "cat desc", "cat vision")
+    cat = _by_name(manager.get_category_groups())["Fitness"]
+    assert (cat["id"], cat["color_hex"], cat["description"],
+            cat["vision_text"]) == (cat_id, "#445566", "cat desc", "cat vision")
+    year = date.today().year
+    assert [p["year"] for p in manager.get_group_delete_plan(
+        category_id=cat_id)["plan_elements"]] == [year]
+    rows = _tree(manager)
+    assert len(rows["annual_vision_elements"]) == 1
+    # The starter is there already, so opening the board adds nothing.
+    assert manager.db_manager.ensure_project_boards_for_all_apes() == 0
+
+
+def test_phb_m3g_duplicate_refused(manager):
+    first, second = _two_segments(manager)
+    manager.add_subsegment(first, "Health", "#112233", "keep me", "")
+    manager.add_category(first, "Health", "Fitness", "#445566", "keep me", "")
+    before = _tree(manager)
+
+    with pytest.raises(ValueError, match="already exists"):
+        manager.add_subsegment(first, " health ", "#000000", "overwrites", "")
+    with pytest.raises(ValueError, match="already exists"):
+        manager.add_category(first, "Health", "FITNESS", "#000000", "overwrites", "")
+    for blank in ("", "  "):
+        with pytest.raises(ValueError, match="name is required"):
+            manager.add_subsegment(first, blank)
+        with pytest.raises(ValueError, match="name is required"):
+            manager.add_category(first, "Health", blank)
+    with pytest.raises(ValueError, match="Invalid color"):
+        manager.add_subsegment(first, "Bad", "not a color")
+    with pytest.raises(ValueError, match="Invalid color"):
+        manager.add_category(first, "Health", "Bad", "not a color")
+    assert _tree(manager) == before
+
+    # The same names under another parent are different groups.
+    manager.add_subsegment(second, "Health")
+    manager.add_category(second, "Health", "Fitness")
+    assert len(manager.get_category_groups()) == 2
