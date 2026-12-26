@@ -130,6 +130,25 @@ def test_phb_m5e_dialog_edits_every_field(screen, vps, segment):
         row["id"], "Wellbeing", "what", "#123456", "why")
 
 
+def test_phb_m5e_the_parent_is_chosen_only_when_adding(screen, vps, segment):
+    """An edit does not move a group, so its dialog must not offer to."""
+    vps.add_subsegment(segment, "Health")
+    vps.add_category(segment, "Health", "Fitness")
+
+    def states(opener, row):
+        opener(row)
+        dialog = _dialog(screen)
+        found = [c.cget("state") for c in _all(dialog, ctk.CTkComboBox)]
+        dialog.destroy()
+        return found
+
+    sub, cat = vps.get_subsegment_groups()[0], vps.get_category_groups()[0]
+    assert states(screen.edit_subsegment, None) == ["readonly"]
+    assert states(screen.edit_subsegment, sub) == ["disabled"]
+    assert states(screen.edit_category, None) == ["readonly", "readonly"]
+    assert states(screen.edit_category, cat) == ["disabled", "disabled"]
+
+
 def test_phb_m3e_vision_planning_same_rule(screen, vps, segment, asked):
     """A refusal is shown on the notice line, without asking first."""
     vps.add_subsegment(segment, "Health")

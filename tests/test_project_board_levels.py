@@ -431,6 +431,12 @@ def test_phb_m5f_delete_on_the_board(screen, world, monkeypatch):
 
     _button(_card(screen, "Fitness"), screen.ICON_DELETE).invoke()
     assert len(questions) == 2, "a refused delete does not ask"
+    screen.update_idletasks()
+    one_line = screen.status_label.winfo_reqheight()
+    screen.set_status("Cannot delete Fitness. " + "A long project title, " * 20, "error")
+    screen.update_idletasks()
+    assert screen.status_label.winfo_reqheight() > one_line, "a long refusal wraps"
+    _button(_card(screen, "Fitness"), screen.ICON_DELETE).invoke()
     assert "Run" in screen.status_label.cget("text")
     assert "Fitness" in _shown(screen)
 
@@ -493,6 +499,25 @@ def test_phb_m6b_new_project_default(screen, world, monkeypatch):
                  (YEAR - 1, world.ape["Admin"]))
     assert pick(world.cat["Admin"]) == other, "else the latest"
     assert pick(world.cat["Fitness"]) is None
+
+
+def test_phb_m6b_a_category_without_a_plan_is_refused(screen, world, monkeypatch):
+    """The editor would have filed the project in an unrelated Category."""
+    world.vps.add_category(world.segment, "Work", "NoPlan", create_plan=False)
+    screen.refresh()
+    opened = []
+    monkeypatch.setattr(project_boards, "ProjectBoardEditorDialog",
+                        lambda *a, **k: opened.append(a) or SimpleNamespace(result=None))
+    monkeypatch.setattr(screen, "wait_window", lambda _dialog: None)
+    _pick(screen.level_bar.category_filter, "NoPlan")
+    screen.add_project()
+    assert opened == []
+    assert "NoPlan has no plan element" in screen.status_label.cget("text")
+
+    _pick(screen.level_bar.category_filter, "Admin")
+    screen.add_project()
+    assert len(opened) == 1
+    assert screen.status_label.cget("text") == ""
 
 
 def test_phb_m6b_the_editor_uses_the_default(screen, world):
