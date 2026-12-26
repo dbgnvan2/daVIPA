@@ -272,10 +272,19 @@ Board behavior:
 - **Rank box** — What: A prominent number in the upper-left shows the board order position. Why: Make manual ordering obvious after dragging cards.
 - **Body** — What: Shows the project title, full next step (bolded), and as many notes as will fit. Why: Keep strategic work visible on the board without manual setup.
 - **Click a note** — What: Selects the note and loads its detail panel. Why: Prevent accidental opens while still supporting drag reordering.
-- **Drag notes** — What: Reorders notes left-to-right, top-to-bottom. Projects hidden by a search or a status box keep their rank; only the notes you can see trade places. Why: Let you organize the board visually.
+- **Drag notes** — What: Reorders notes left-to-right, top-to-bottom. Projects hidden by a search or a status box keep their rank; only the notes you can see trade places. The note you drop takes the place of the one you drop it on. Why: Let you organize the board visually.
 - **Board divider** — What: Drag the vertical divider between the board and detail panel. Why: Make the board wider or narrower.
 - **Note Size slider** — What: Resizes all notes together. Why: Fit more notes on the board or make them easier to read.
 - **Compact Height** — What: Reduces note height. Why: Fit more notes vertically.
+
+Levels and filters (the line under the search box):
+- **SubSegments / Categories / Projects** — What: Chooses what each card on the board stands for. Why: Start with an overview of your SubSegments, then their Categories, then the projects in them. The board opens at the level and filters you last used.
+- **SubSegment and Category filters** — What: Show only the projects, or the Categories, that belong to the group you pick; "All" removes the filter. A project belongs to the SubSegment and Category of its APE. The Category list holds only the chosen SubSegment's. A filter that does not apply to a level is grayed out. Why: Work on one area at a time.
+- **Going down and up** — What: Double-click a SubSegment or Category card, or press its **Open**, to see what is inside it. The path beside the filters (`SubSegments › Health › Fitness`) takes you back up. Opening a group clears the search. Why: Move through the hierarchy without setting filters by hand.
+- **Group cards** — What: Show the rank, name, parent, project count, description and vision text; blank ones are left out. A group with no active project is dimmed and says so. Drag to rank them, with the same order as the rest of the app. Why: Compare areas at a glance and see which have nothing under way.
+- **Click a group card** — What: The right panel lists the group's projects in rank order with each project's action items, then the group's action items that are in no project. The status boxes and the action item status boxes apply. **Edit** and **Complete** act on an item; **Open** goes to the project. Why: See all the work in one area together.
+- **Edit, add and delete groups** — What: The pencil edits a group, **+ New SubSegment** and **+ New Category** add one, and the trash can deletes an empty one. A Category added here gets a plan element for this year, so you can file projects under it. Deleting follows the rules under Vision Planning. Why: Keep the hierarchy current from the board.
+- **+ New Project** — What: When a Category filter is set, the new project starts with that Category's APE for this year, or its latest one. Why: File it where you are working.
 
 Note actions:
 - **Pencil** — What: Edit project (vertical yellow pencil with black tip and red eraser). Why: Update title, next step, notes, or status.

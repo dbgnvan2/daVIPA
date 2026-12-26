@@ -1369,6 +1369,13 @@ why the dead out-of-band `input()` fallback was deleted rather than bounded
 (`GCH-F3`). Section 5 is the manual walk, which no test can cover; section 6 is
 the eight adjacent issues, now `GCH-A1` to `GCH-A8` in `BACKLOG.md`.
 
+### docs/spec_2026-12-25_project_hierarchy_boards.md
+
+The Project Board's SubSegment and Category levels (`PHB`), built 2026-12-25 to
+2026-12-26: one board with three levels, filters, group cards with their right
+panel, and the rules for when a group may be deleted and when a starter project
+is made.
+
 ## Maintenance
 
 Documentation is updated:

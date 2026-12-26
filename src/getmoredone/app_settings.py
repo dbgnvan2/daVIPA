@@ -208,6 +208,10 @@ class AppSettings:
     # SPC-D6 — Completed, and the Project Board's linked Action Items list.
     completed_col_widths: dict = field(default_factory=dict)
     project_items_col_widths: dict = field(default_factory=dict)
+    # PHB-M4.E — the Project Board's level and filters; "" means ALL.
+    project_board_level: str = "projects"
+    project_board_subsegment_id: str = ""
+    project_board_category_id: str = ""
 
     # UPD-D4 — where a two-panel VSP tab's vertical divider was left. The same
     # class of state as a column width, and stored the same way: one field per

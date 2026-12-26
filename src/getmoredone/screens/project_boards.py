@@ -15,12 +15,17 @@ from ..color_contrast import pick_text_color
 from ..models import (
     ActionItem, PriorityFactors, ProjectBoard, ProjectBoardStatus, Status)
 from ..paths import project_root
+from ..rank_order import moved_to
 from .item_list_columns import (
     FixedColumn,
     ItemListLayout,
     TextColumn,
     ToolbarWrap,
 )
+from .project_board_groups import GroupBoardMixin
+from .project_board_levels import (
+    LEVEL_CATEGORIES, LEVEL_LABELS, LEVEL_PROJECTS, LEVEL_SUBSEGMENTS,
+    ProjectBoardLevelBar)
 from .project_link_notice import (
     confirm_exclusive_relink,
     describe_outstanding_multi_links,
@@ -79,10 +84,13 @@ class ProjectBoardEditorDialog(StatusNoticeMixin, ctk.CTkToplevel):
         parent,
         db_manager: "DatabaseManager",
         board: Optional[ProjectBoard] = None,
+        default_ape_id: Optional[str] = None,
     ):
         super().__init__(parent)
         self.db_manager = db_manager
         self.board = board
+        self.initial_ape_id = (
+            board.annual_plan_element_id if board else default_ape_id)
         self.result: Optional[ProjectBoard | str] = None
         self.ape_rows = self.db_manager.list_annual_plan_element_catalog()
         self.ape_label_to_id: dict[str, str] = {}
@@ -123,8 +131,8 @@ class ProjectBoardEditorDialog(StatusNoticeMixin, ctk.CTkToplevel):
                 row.get("category_name") == "Projects"):
                 default_projects_label = label
 
-            # Use current board's APE if set
-            if self.board and row["id"] == self.board.annual_plan_element_id:
+            # The board's own APE, or the caller's default for a new one
+            if self.initial_ape_id and row["id"] == self.initial_ape_id:
                 selected_label = label
 
         # Default to Contribution - Projects - Projects if new board or no APE set
@@ -821,8 +829,8 @@ def project_time_line(row: dict) -> Optional[str]:
             f" | {format_minutes(row.get('total_minutes'))}")
 
 
-class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
-    """Single project board containing many project items linked to APEs."""
+class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
+    """Projects as cards, or the SubSegments or Categories they belong to."""
 
     CARD_WIDTH = 235
     CARD_HEIGHT = 280
@@ -846,6 +854,10 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
         self.app = app
         self.selected_board_id: Optional[str] = None
         self.board_rows: list[dict] = []
+        # Every project the status boxes show, before the search and filters.
+        self.all_project_rows: list[dict] = []
+        self.group_rows: list[dict] = []
+        self.selected_group_id: Optional[str] = None
         self.search_query = ""  # Track search query
         self.show_pending_var = ctk.BooleanVar(value=False)
         self.show_completed_var = ctk.BooleanVar(value=False)
@@ -1015,6 +1027,12 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
         # (2) and the warning line (3) stay where they are.
         self.toolbar_wrap = ToolbarWrap(header, None, None, 6, wrap_row=1)
 
+        self.level_bar = ProjectBoardLevelBar(
+            header, getattr(self.app, "vps_manager", None), self.settings,
+            on_change=self.refresh, on_new_group=self.add_group)
+        self.level_bar.grid(row=4, column=0, columnspan=12, padx=8,
+                            pady=(0, 8), sticky="w")
+
         body = ctk.CTkFrame(self)
         body.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
         body.grid_columnconfigure(0, weight=0, minsize=520)
@@ -1030,7 +1048,9 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
         left_panel.bind("<Configure>", self._schedule_card_render)
         self.left_panel = left_panel
 
-        ctk.CTkLabel(left_panel, text="Project Items", font=ctk.CTkFont(size=18, weight="bold")).grid(
+        self.cards_title = ctk.CTkLabel(
+            left_panel, text="Project Items", font=ctk.CTkFont(size=18, weight="bold"))
+        self.cards_title.grid(
             row=0, column=0, sticky="w", padx=6, pady=(10, 4)
         )
         self.cards_frame = ctk.CTkScrollableFrame(left_panel)
@@ -1111,21 +1131,34 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
 
     def refresh(self):
         self.db_manager.ensure_project_boards_for_all_apes()
-        self.board_rows = self._filter_board_rows(
-            self.db_manager.get_project_boards(
-                show_pending=self.show_pending_var.get(),
-                show_completed=self.show_completed_var.get(),
-                show_canceled=self.show_canceled_var.get(),
-            )
+        self.level_bar.reload()
+        self.all_project_rows = self.db_manager.get_project_boards(
+            show_pending=self.show_pending_var.get(),
+            show_completed=self.show_completed_var.get(),
+            show_canceled=self.show_canceled_var.get(),
         )
+        matching = self._filter_board_rows(self.all_project_rows)
+        self.board_rows = self._in_filtered_group(matching)
+        self.cards_title.configure(
+            text=LEVEL_LABELS[self.level_bar.level]
+            if self.on_group_level else "Project Items")
+        if self.on_group_level:
+            self._load_groups(matching)
+            self._render_cards()
+            self._render_detail()
+            self._refresh_multi_link_notice()
+            return
         # If we have a selected ID, verify it still exists in the DB at all
         if self.selected_board_id:
             exists = self.db_manager.get_project_board(self.selected_board_id)
             if not exists:
                 self.selected_board_id = None
 
-        # When a search hides the selected board, fall back to a visible one
-        if self.search_query and self.selected_board_id:
+        # When a search or a group filter hides the selected board, fall back to
+        # a visible one
+        if self.selected_board_id and (
+                self.search_query or self.level_bar.active_subsegment_id
+                or self.level_bar.active_category_id):
             visible_ids = {row["id"] for row in self.board_rows}
             if self.selected_board_id not in visible_ids:
                 self.selected_board_id = None
@@ -1135,6 +1168,18 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
         self._render_cards()
         self._render_detail()
         self._refresh_multi_link_notice()
+
+    def _in_filtered_group(self, rows: list[dict]) -> list[dict]:
+        """The projects in the chosen SubSegment and Category.
+
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M4.B
+        Tests:   tests/test_project_board_levels.py::test_phb_m4b_filters
+        """
+        subsegment_id = self.level_bar.active_subsegment_id
+        category_id = self.level_bar.active_category_id
+        return [r for r in rows
+                if (not subsegment_id or r["subsegment_id"] == subsegment_id)
+                and (not category_id or r["category_id"] == category_id)]
 
     def _refresh_multi_link_notice(self):
         """Show how many items still sit on more than one board (BP2).
@@ -1234,12 +1279,18 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
         for idx in range(columns):
             self.cards_frame.grid_columnconfigure(idx, weight=1)
 
-        if not self.board_rows:
-            empty_text = (
-                f'No projects match "{self.search_query}".'
-                if self.search_query
-                else "No project boards yet. Use + New Project to add one."
-            )
+        rows = self.group_rows if self.on_group_level else self.board_rows
+        if not rows:
+            noun = LEVEL_LABELS[self.level_bar.level]
+            if self.search_query:
+                empty_text = f'No {noun.lower()} match "{self.search_query}".'
+            elif self.on_group_level:
+                empty_text = f"No {noun} yet. Use the + New button to add one."
+            elif (self.level_bar.active_subsegment_id
+                  or self.level_bar.active_category_id):
+                empty_text = "No projects to show in this group."
+            else:
+                empty_text = "No project boards yet. Use + New Project to add one."
             ctk.CTkLabel(
                 self.cards_frame,
                 text=empty_text,
@@ -1247,10 +1298,12 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
             ).grid(row=0, column=0, padx=12, pady=16, sticky="w")
             return
 
-        for index, row in enumerate(self.board_rows):
+        create_card = (self._create_group_card if self.on_group_level
+                       else self._create_card)
+        for index, row in enumerate(rows):
             column = index % columns
             grid_row = index // columns
-            card = self._create_card(self.cards_frame, row)
+            card = create_card(self.cards_frame, row)
             card.grid(row=grid_row, column=column, padx=4, pady=6, sticky="n")
             self._card_frames[row["id"]] = card
 
@@ -1423,6 +1476,10 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
         # Clear selections when rendering new detail view
         self.selected_item_ids.clear()
         self.item_checkbox_vars.clear()
+
+        if self.on_group_level:
+            self._render_group_detail()
+            return
 
         if not self.selected_board_id:
             self.detail_title.configure(text="Select a Project")
@@ -1698,13 +1755,22 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
         ).grid(row=0, column=0, padx=ITEM_CHECKBOX_PAD_PX, pady=4, sticky="w")
 
     def add_project(self):
-        dialog = ProjectBoardEditorDialog(self, self.db_manager)
+        category_id = self.level_bar.active_category_id
+        dialog = ProjectBoardEditorDialog(
+            self, self.db_manager,
+            default_ape_id=(self.db_manager.get_default_ape_for_category(category_id)
+                            if category_id else None))
         self.wait_window(dialog)
         if dialog.result in (None, "__cancel__"):
             return
-        self.db_manager.create_project_board(dialog.result)
-        self.selected_board_id = dialog.result.id
+        board = dialog.result
+        self.db_manager.create_project_board(board)
+        self.selected_board_id = board.id
         self.refresh()
+        if not self.on_group_level and board.id not in {
+                r["id"] for r in self.board_rows}:
+            self.set_status(f"Added '{board.title}'. The current filters, "
+                            "search or status boxes hide it.", "info")
 
     def edit_project(self, board_id: str):
         board = self.db_manager.get_project_board(board_id)
@@ -1755,6 +1821,10 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
         self.refresh()
 
     def select_project(self, board_id: str):
+        """Select the clicked card, a group's on the two group levels."""
+        if self.on_group_level:
+            self.select_group(board_id)
+            return
         self.selected_board_id = board_id
         self._render_cards()
         self._render_detail()
@@ -1801,13 +1871,21 @@ class ProjectBoardsScreen(StatusNoticeMixin, ctk.CTkFrame):
         return None
 
     def _reorder_cards(self, source_id: str, target_id: str):
-        ordered_ids = [row["id"] for row in self.board_rows]
+        """Drop one card on another, at whichever level is showing.
+
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M5.G
+        Tests:   tests/test_project_board_levels.py::test_phb_m5g_drag_groups
+        """
+        rows = self.group_rows if self.on_group_level else self.board_rows
+        ordered_ids = [row["id"] for row in rows]
         if source_id not in ordered_ids or target_id not in ordered_ids:
             return
-        ordered_ids.remove(source_id)
-        target_index = ordered_ids.index(target_id)
-        ordered_ids.insert(target_index, source_id)
-        self.db_manager.set_project_board_order(ordered_ids)
+        save_order = {
+            LEVEL_SUBSEGMENTS: lambda ids: self.app.vps_manager.set_subsegment_order(ids),
+            LEVEL_CATEGORIES: lambda ids: self.app.vps_manager.set_category_order(ids),
+            LEVEL_PROJECTS: self.db_manager.set_project_board_order,
+        }[self.level_bar.level]
+        save_order(moved_to(ordered_ids, source_id, target_id))
         self.refresh()
 
     def _on_note_size_slider(self, value):

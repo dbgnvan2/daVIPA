@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from . import rank_order
@@ -29,6 +29,21 @@ class DBManagerProjectBoardsMixin:
         ))
         self.db.conn.commit()
         return board.id
+
+    def get_default_ape_for_category(self, category_id: str) -> Optional[str]:
+        """The Category's plan element for this year, else its latest.
+
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M6.B
+        Tests:   tests/test_project_board_levels.py::test_phb_m6b_new_project_default
+        """
+        row = self.db.conn.execute("""
+            SELECT ape.id FROM annual_plan_elements ape
+            JOIN vision_elements ve ON ve.id = ape.vision_element_id
+            WHERE ve.category_id = ?
+            ORDER BY ape.year = ? DESC, ape.year DESC, ape.created_at
+            LIMIT 1
+        """, (category_id, date.today().year)).fetchone()
+        return row["id"] if row else None
 
     def get_project_board(self, board_id: str) -> Optional[ProjectBoard]:
         """Fetch a single project board by ID."""

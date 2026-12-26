@@ -65,6 +65,20 @@ def reorder_visible(conn: sqlite3.Connection, table: str, tie_break_sql: str,
     return _write_ranks(conn, table, moves) or changed
 
 
+def moved_to(ordered_ids: List[str], source_id: str, target_id: str) -> List[str]:
+    """The order after dropping one card on another.
+
+    Purpose: The dropped card takes the target's place. Dragged forward it
+             lands after the target, so it can reach the last place.
+    Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M5.G
+    Tests:   tests/test_project_hierarchy_data.py::test_phb_m5g_drop_position
+    """
+    place = ordered_ids.index(target_id)
+    moved = [i for i in ordered_ids if i != source_id]
+    moved.insert(place, source_id)
+    return moved
+
+
 def _write_ranks(conn: sqlite3.Connection, table: str, moves: List[tuple]) -> bool:
     if not moves:
         # executemany opens a transaction even for an empty list, and a caller
