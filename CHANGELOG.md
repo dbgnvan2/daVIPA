@@ -7,6 +7,48 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-26
+
+### Added
+
+- **The Project Board has three levels: SubSegments, Categories and Projects.**
+  Double-click a card to go down a level; the path beside the filters goes back
+  up. Projects can be filtered by SubSegment and Category, and the board
+  reopens at the level and filters last used.
+- **SubSegment and Category cards** show their project count, description and
+  vision text, and can be ranked by dragging. Selecting one lists its projects
+  with their action items. Groups can be added, edited and deleted here.
+- **One New button beside the filters** adds whatever the level shows. A new
+  project starts under the Category you have filtered to.
+- **Put off** on the item editor's Dates tab counts how often, and by how many
+  days, an item's Start Date has moved. It turns yellow at 3 and red at 5; the
+  limits and colors are in Settings.
+- **A priority slider on the Dates tab** sets Importance and Urgency together.
+
+### Changed
+
+- **Item editor layout.** Depth and Work Block are pick lists in the Action
+  Plan block. Orig. Week is read-only on the Dates tab, and Done shows only on
+  a completed item. The Parent line, the Planned Minutes box and the Scheduled
+  Meeting box are gone; stored values are kept, and Show Related opens a parent.
+- **A SubSegment or Category with projects or action items cannot be deleted.**
+  A starter project you never changed is deleted with its Category.
+- **One starter project per Category,** not one for each plan year. Its title
+  follows a rename of the group.
+- **A dropped project card takes the place of the one it is dropped on.**
+
+### Fixed
+
+- **Deleting a Segment could delete the SubSegments under it.** It is now
+  refused while any exist, and Settings asks before deleting.
+- **Dragging a project no longer reorders projects hidden by a filter.**
+- **A duplicate SubSegment or Category name is refused** instead of writing over
+  the existing record.
+- **Today's confetti never appeared.** It now falls over the list for 3 seconds,
+  and "every N" counts every item you tick.
+- **Background work no longer frees window parts off the main thread,** and a
+  failed Settings import reports its error.
+
 ## [0.3.10] - 2026-12-08
 
 ### Fixed — an interrupted calendar sign-in no longer freezes the app (2026-12-08)
@@ -2011,7 +2053,8 @@ published release.
 - No auto-update. New versions are downloaded manually.
 - No bundled music. Point Settings at a folder of your own.
 
-[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.10...HEAD
+[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.11...HEAD
+[0.3.11]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.7...v0.3.8
