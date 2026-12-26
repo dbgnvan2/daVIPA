@@ -87,6 +87,36 @@ class DBManagerProjectBoardsMixin:
         # button still carries its id; that used to report success.
         return cursor.rowcount == 1
 
+    @staticmethod
+    def visible_project_statuses(
+        show_pending: bool = False,
+        show_completed: bool = False,
+        show_canceled: bool = False,
+    ) -> List[str]:
+        """The project statuses the board's Show checkboxes let through.
+
+        Purpose: One answer for the project list and the group counts.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M2.A
+        Tests:   tests/test_project_hierarchy_data.py::test_phb_m2a_group_fields_and_counts
+        """
+        # Active boards are ALWAYS shown; show_pending / show_completed each
+        # ADD their status on top of active (they don't replace it). Previously
+        # passing show_pending=True returned *only* pending boards, so callers
+        # like the Scheduler's Projects tab saw zero boards when none were
+        # pending.
+        statuses = [ProjectBoardStatus.ACTIVE]
+        if show_pending:
+            statuses.append(ProjectBoardStatus.PENDING)
+        if show_completed:
+            statuses.append(ProjectBoardStatus.COMPLETED)
+        # SVU-M3: `canceled` needs a way back into the list of its own. Without
+        # one, a project canceled in the editor left the Projects screen and
+        # there was no setting that brought it back -- the row was still there,
+        # but nothing could reach it.
+        if show_canceled:
+            statuses.append(ProjectBoardStatus.CANCELED)
+        return statuses
+
     def get_project_boards(
         self,
         show_pending: bool = False,
@@ -105,25 +135,9 @@ class DBManagerProjectBoardsMixin:
                tests/test_project_time_totals.py::test_pt14_the_existing_counts_survive_multiple_sessions_per_item
         """
         self._normalize_project_board_order()
-        
-        # Active boards are ALWAYS shown; show_pending / show_completed each
-        # ADD their status on top of active (they don't replace it). Previously
-        # passing show_pending=True returned *only* pending boards, so callers
-        # like the Scheduler's Projects tab saw zero boards when none were
-        # pending.
-        statuses = [ProjectBoardStatus.ACTIVE]
-        if show_pending:
-            statuses.append(ProjectBoardStatus.PENDING)
-        if show_completed:
-            statuses.append(ProjectBoardStatus.COMPLETED)
-        # SVU-M3: `canceled` needs a way back into the list of its own. Without
-        # one, a project canceled in the editor left the Projects screen and
-        # there was no setting that brought it back -- the row was still there,
-        # but nothing could reach it.
-        if show_canceled:
-            statuses.append(ProjectBoardStatus.CANCELED)
 
-            
+        statuses = self.visible_project_statuses(
+            show_pending, show_completed, show_canceled)
         placeholders = ",".join("?" for _ in statuses)
         query = f"""
             SELECT
@@ -133,6 +147,8 @@ class DBManagerProjectBoardsMixin:
                 ape.subsegment_name,
                 ape.category_name,
                 ape.key_field,
+                gc.id AS category_id,
+                gc.subsegment_id AS subsegment_id,
                 vc.color_hex AS category_color_hex,
                 COUNT(DISTINCT pbi.item_id) AS linked_item_count,
                 SUM(CASE WHEN ai.status = 'open' THEN 1 ELSE 0 END) AS open_item_count,
@@ -160,6 +176,10 @@ class DBManagerProjectBoardsMixin:
             FROM project_boards pb
             LEFT JOIN annual_plan_elements ape
               ON ape.id = pb.annual_plan_element_id
+            LEFT JOIN vision_elements ve
+              ON ve.id = ape.vision_element_id
+            LEFT JOIN vision_categories gc
+              ON gc.id = ve.category_id
             LEFT JOIN vision_categories vc
               ON LOWER(vc.name) = LOWER(ape.category_name)
              AND vc.subsegment_id = (
@@ -745,14 +765,36 @@ class DBManagerProjectBoardsMixin:
         """).fetchall()
         return [dict(row) for row in rows]
 
+    def _project_for_plan_lineage(self, annual_plan_element_id: str) -> Optional[str]:
+        """A project on this APE, or on the same Category's APE in any year."""
+        row = self.db.conn.execute("""
+            SELECT pb.id
+            FROM project_boards pb
+            LEFT JOIN annual_plan_elements ape ON ape.id = pb.annual_plan_element_id
+            LEFT JOIN vision_elements ve ON ve.id = ape.vision_element_id
+            WHERE pb.annual_plan_element_id = :ape
+               OR ve.category_id = (
+                    SELECT own.category_id
+                    FROM annual_plan_elements a
+                    JOIN vision_elements own ON own.id = a.vision_element_id
+                    WHERE a.id = :ape)
+            ORDER BY pb.annual_plan_element_id = :ape DESC, ape.year DESC,
+                     pb.created_at ASC
+            LIMIT 1
+        """, {"ape": annual_plan_element_id}).fetchone()
+        return row["id"] if row else None
+
     def ensure_project_board_for_ape(self, annual_plan_element_id: str) -> Optional[str]:
-        """Create the default project board for an APE if it does not already exist."""
-        existing = self.db.conn.execute(
-            "SELECT id FROM project_boards WHERE annual_plan_element_id = ?",
-            (annual_plan_element_id,),
-        ).fetchone()
+        """Create a starter project for an APE whose Category has no project.
+
+        Purpose: A project runs across plan years, so a project of any status
+                 in any year is enough; its id is returned and nothing is made.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M2.F
+        Tests:   tests/test_project_hierarchy_data.py::test_phb_m2f_no_second_year_starter
+        """
+        existing = self._project_for_plan_lineage(annual_plan_element_id)
         if existing:
-            return existing["id"]
+            return existing
 
         row = self.db.conn.execute("""
             SELECT key_field, category_name
@@ -770,15 +812,11 @@ class DBManagerProjectBoardsMixin:
         return self.create_project_board(board)
 
     def ensure_project_boards_for_all_apes(self) -> int:
-        """Backfill missing project items for all Annual Plan Elements."""
+        """Make the missing starter projects; returns how many were made."""
         rows = self.db.conn.execute("SELECT id FROM annual_plan_elements ORDER BY year ASC, key_field ASC").fetchall()
         created = 0
         for row in rows:
-            existing = self.db.conn.execute(
-                "SELECT id FROM project_boards WHERE annual_plan_element_id = ?",
-                (row["id"],),
-            ).fetchone()
-            if existing:
+            if self._project_for_plan_lineage(row["id"]):
                 continue
             self.ensure_project_board_for_ape(row["id"])
             created += 1
