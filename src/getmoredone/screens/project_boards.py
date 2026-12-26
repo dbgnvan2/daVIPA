@@ -926,11 +926,7 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
         header.grid(row=0, column=0, sticky="ew", padx=12, pady=12)
 
         ctk.CTkLabel(header, text="Project Board", font=ctk.CTkFont(size=22, weight="bold")).grid(
-            row=0, column=0, padx=8, pady=8, sticky="w"
-        )
-        self.btn_add_project = ctk.CTkButton(header, text="+ New Project", command=self.add_project, **button_style("primary"))
-        self.btn_add_project.grid(
-            row=0, column=1, padx=6, pady=8
+            row=0, column=0, columnspan=2, padx=8, pady=8, sticky="w"
         )
         self.btn_refresh = ctk.CTkButton(header, text="Refresh", command=self.refresh, **button_style("secondary"))
         self.btn_refresh.grid(
@@ -1032,7 +1028,7 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
 
         self.level_bar = ProjectBoardLevelBar(
             header, getattr(self.app, "vps_manager", None), self.settings,
-            on_change=self.refresh, on_new_group=self.add_group)
+            on_change=self.refresh, on_new=self.add_new)
         self.level_bar.grid(row=4, column=0, columnspan=12, padx=8,
                             pady=(0, 8), sticky="w")
 

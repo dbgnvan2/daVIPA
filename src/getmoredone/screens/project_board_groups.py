@@ -237,6 +237,16 @@ class GroupBoardMixin:
             self.level_bar.show(
                 LEVEL_PROJECTS if project_id else LEVEL_CATEGORIES, group_id)
 
+    def add_new(self):
+        """The level bar's New button: add whatever this level shows.
+
+        Tests: tests/test_project_board_levels.py::test_phb_m6b_one_new_button
+        """
+        if self.on_group_level:
+            self.add_group()
+        else:
+            self.add_project()
+
     def add_group(self):
         """Add a SubSegment, or a Category in the filtered SubSegment."""
         vps = self.app.vps_manager

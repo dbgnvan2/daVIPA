@@ -18,6 +18,11 @@ LEVEL_LABELS = {
     LEVEL_CATEGORIES: "Categories",
     LEVEL_PROJECTS: "Projects",
 }
+NEW_LABELS = {
+    LEVEL_SUBSEGMENTS: "+ New SubSegment",
+    LEVEL_CATEGORIES: "+ New Category",
+    LEVEL_PROJECTS: "+ New Project",
+}
 ALL_SUBSEGMENTS = "All SubSegments"
 ALL_CATEGORIES = "All Categories"
 FILTER_WIDTH_PX = 210
@@ -48,7 +53,7 @@ class ProjectBoardLevelBar(ctk.CTkFrame):
 
     def __init__(self, parent, vps_manager, settings,
                  on_change: Callable[[], None],
-                 on_new_group: Callable[[], None]):
+                 on_new: Callable[[], None]):
         super().__init__(parent, fg_color="transparent")
         self.vps_manager = vps_manager
         self.settings = settings
@@ -77,9 +82,9 @@ class ProjectBoardLevelBar(ctk.CTkFrame):
             self, width=FILTER_WIDTH_PX, command=self._on_category_picked,
             **combo_box_style())
         self.category_filter.grid(row=0, column=2, padx=4, pady=2)
-        self.btn_new_group = ctk.CTkButton(
-            self, text="", command=on_new_group, **button_style("primary"))
-        self.btn_new_group.grid(row=0, column=3, padx=(12, 4), pady=2)
+        self.btn_new = ctk.CTkButton(
+            self, text=NEW_LABELS[self.level], command=on_new, **button_style("primary"))
+        self.btn_new.grid(row=0, column=3, padx=(12, 4), pady=2)
         self.breadcrumb = ctk.CTkFrame(self, fg_color="transparent")
         self.breadcrumb.grid(row=1, column=0, columnspan=4, sticky="w", pady=2)
 
@@ -167,13 +172,7 @@ class ProjectBoardLevelBar(ctk.CTkFrame):
         self._fill(self.category_filter, ALL_CATEGORIES,
                    self._category_ids, self.active_category_id,
                    self.level == LEVEL_PROJECTS)
-        if self.level == LEVEL_PROJECTS:
-            self.btn_new_group.grid_remove()
-        else:
-            noun = ("SubSegment" if self.level == LEVEL_SUBSEGMENTS
-                    else "Category")
-            self.btn_new_group.configure(text=f"+ New {noun}")
-            self.btn_new_group.grid()
+        self.btn_new.configure(text=NEW_LABELS[self.level])
         self._draw_breadcrumb()
 
     def _fill(self, combo, all_label: str, ids: Dict[str, str],
