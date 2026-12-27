@@ -41,8 +41,8 @@ down through Categories to Projects and their tasks.
   or refreshing the Project Board makes any that are missing. (The second half
   was removed by M7.A.)
 - **Year rollover deliberately makes no starter projects** (`weekly_tactic.py`,
-  "a project spans any timeframe"), but the next Project Board refresh makes
-  them anyway.
+  "a project spans any timeframe"), but the next Project Board refresh made
+  them anyway, until M7.A.
 - **Dragging while cards are hidden damages the ranking.** `_reorder_cards`
   sends only the visible projects, and `set_project_board_order` numbers them
   from 0, so they collide with hidden projects. This happens today with a
