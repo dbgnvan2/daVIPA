@@ -805,10 +805,17 @@ class WeeklyItemsScreen(StatusNoticeMixin, ctk.CTkFrame):
             prompt = f"Delete {title}?\n\nNo Action Items are filed under it."
         if not messagebox.askyesno("Delete Weekly Tactic", prompt, icon="warning"):
             return
-        if self.vps_manager.delete_weekly_action_item(row["id"]):
+        # WTP-M5.8 — the delete is all or nothing, so a failure can say so.
+        try:
+            deleted = self.vps_manager.delete_weekly_action_item(row["id"])
+        except Exception as exc:
+            logger.exception("[weekly_items] delete failed: %s", exc)
+            deleted = False
+        if deleted:
             self.refresh()
         else:
-            self.set_status("That weekly tactic could not be deleted.", "error")
+            self.set_status("That weekly tactic could not be deleted. "
+                            "Nothing was changed.", "error")
 
     def on_weekly_editor_closed(self):
         self.refresh()

@@ -1377,6 +1377,7 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
 
         Spec:  docs/spec_2026-11-08_weekly_tactic_as_parent.md#wtp-m5
         Tests: tests/test_weekly_tactic_parent.py::test_wtpm53_cascade_covers_both_link_columns
+               tests/test_weekly_tactic_parent.py::test_wtpm57_time_blocks_go_with_the_tactic
 
         Widening a delete is the one destructive change in this batch, which
         is why the caller's confirmation names the count
@@ -1392,25 +1393,20 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
         if not self.db_manager.is_weekly_tactic(weekly_item_id):
             return False
 
-        doomed = self.children_to_delete_with_weekly_tactic(weekly_item_id)
-        for item_id in doomed:
-            self.db.conn.execute(
-                "DELETE FROM action_items WHERE id = ?",
-                (item_id,),
-            )
-        # Kept for the rows no walk above reaches: a `parent_id` child of an id
-        # that is not a week row deletes nothing here, and this statement is
-        # what made the old behaviour true for the AWA-A1 shape.
-        self.db.conn.execute(
-            "DELETE FROM action_items WHERE parent_id = ?",
-            (weekly_item_id,),
-        )
-        cur = self.db.conn.execute(
-            "DELETE FROM action_items WHERE id = ? AND item_type = 'week'",
-            (weekly_item_id,),
-        )
-        self.db.conn.commit()
-        return cur.rowcount > 0
+        # WTP-M5.7/M5.8 — one transaction, and the one item delete that also
+        # removes time blocks. A block used to stop this part-way, and the next
+        # save then committed the half that had run.
+        with self.db_manager.transaction() as conn:
+            for item_id in self.children_to_delete_with_weekly_tactic(weekly_item_id):
+                self.db_manager.delete_action_item(item_id)
+            # Kept for the rows no walk above reaches: this is what made the
+            # old behaviour true for the AWA-A1 shape.
+            for row in conn.execute(
+                    "SELECT id FROM action_items WHERE parent_id = ?",
+                    (weekly_item_id,)).fetchall():
+                self.db_manager.delete_action_item(row["id"])
+            self.db_manager.delete_action_item(weekly_item_id)
+        return True
 
     # ========================================================================
     # SEGMENT DESCRIPTIONS
@@ -1906,7 +1902,6 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
         delete action items linked to descendant week actions before parent deletion.
         """
         ids = self._collect_cascade_ids(entity_type, entity_id)
-        conn = self.db.conn
 
         root_table_map = {
             "tl_vision": "tl_visions",
@@ -1922,21 +1917,16 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
             return False
 
         try:
-            conn.execute("BEGIN")
-
-            # Explicitly delete action items that would otherwise become orphaned.
-            if ids["action_items"]:
-                placeholders = ",".join(["?"] * len(ids["action_items"]))
-                conn.execute(
-                    f"DELETE FROM action_items WHERE id IN ({placeholders})",
-                    ids["action_items"]
-                )
-
-            conn.execute(f"DELETE FROM {root_table} WHERE id = ?", (entity_id,))
-            conn.commit()
+            # WTP-M5.9 — each item goes with its time blocks, which would
+            # otherwise refuse the whole delete.
+            with self.db_manager.transaction() as conn:
+                for item_id in ids["action_items"]:
+                    self.db_manager.delete_action_item(item_id)
+                conn.execute(f"DELETE FROM {root_table} WHERE id = ?", (entity_id,))
             return True
         except Exception:
-            conn.rollback()
+            self.logger.exception(
+                "[vps] delete failed: %s %s", entity_type, entity_id)
             return False
 
     def delete_tl_vision(self, vision_id: str) -> bool:
