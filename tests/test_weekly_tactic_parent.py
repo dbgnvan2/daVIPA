@@ -955,6 +955,54 @@ def test_wtpm59_planning_hub_delete_takes_time_blocks(tmp_path):
         vps.close()
 
 
+@pytest.mark.parametrize("period", ["quarter", "month"])
+def test_wtpm510_remove_ape_names_the_items(tmp_path, monkeypatch, period):
+    """WTP-M5.10 — Remove APE says what goes, and reports a refused delete."""
+    from src.getmoredone.screens import ape_assignment, ape_period_view
+    vps = make_vps(tmp_path)
+    root = withdrawn_root()
+    try:
+        ape = seed_ape(vps)
+        assert vps.assign_ape_to_month(ape, 1, 1) is True
+        month = vps.db.conn.execute(
+            "SELECT id, segment_description_id AS seg FROM month_tactics").fetchone()
+        week = vps.create_week_action(
+            month_tactic_id=month["id"], segment_description_id=month["seg"],
+            week_start_date="2026-01-19", week_end_date="2026-01-25", title="W")
+        item = make_daily_item(vps, title="Planned")
+        vps.db.conn.execute("UPDATE action_items SET week_action_id = ? "
+                            "WHERE id = ?", (week, item.id))
+        vps.db.conn.commit()
+        _block(vps, item.id)
+
+        module, cls, args, click, parsed = {
+            "quarter": (ape_assignment, "APEAssignmentScreen", (1,),
+                        "delete_quarter_item", (2026, 1)),
+            "month": (ape_period_view, "APEPeriodViewScreen", (1, 1),
+                      "delete_month_item", (2026, 1, 1)),
+        }[period]
+        screen = getattr(module, cls)(root, vps, _app_for(vps))
+        monkeypatch.setattr(screen, "_parse_period", lambda: parsed)
+        asked = []
+        monkeypatch.setattr(module.messagebox, "askyesno",
+                            lambda _t, msg, **_k: asked.append(msg) or False)
+        getattr(screen, click)({"id": ape, "key_field": "Blog"})
+        assert "also delete 1 Action Item planned under it" in asked[0]
+        assert _count(vps, "action_items") == 1
+
+        remove = getattr(vps, f"unassign_ape_from_{period}")
+        vps.db.conn.execute(
+            "CREATE TRIGGER stop BEFORE DELETE ON action_items "
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        assert remove(ape, *args) is False
+        vps.db.conn.execute("DROP TRIGGER stop")
+        assert remove(ape, *args) is True
+        assert _count(vps, "action_items") == _count(vps, "time_blocks") == 0
+    finally:
+        root.destroy()
+        vps.close()
+
+
 # ---------------------------------------------------------------- WTP-M6 ----
 
 

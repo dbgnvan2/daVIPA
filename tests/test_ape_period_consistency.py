@@ -1130,7 +1130,9 @@ def test_apcm26_a_failed_remove_is_reported():
 
     stub = SimpleNamespace(
         _parse_period=lambda: (2026, 4, 11),
-        vps_manager=SimpleNamespace(unassign_ape_from_month=unassign),
+        vps_manager=SimpleNamespace(
+            unassign_ape_from_month=unassign,
+            items_deleted_with_ape_period=lambda *_a: 0),
         # MOD-M1: records the kind too. These three outcomes went to the notice
         # line as raw text with no kind at all, which left them in whatever
         # colour the previous notice had set, and a problem rendered in the
@@ -1234,7 +1236,9 @@ def test_apcm64_a_failed_quarter_remove_is_reported():
 
     stub = SimpleNamespace(
         _parse_period=lambda: (2026, 4),
-        vps_manager=SimpleNamespace(unassign_ape_from_quarter=unassign),
+        vps_manager=SimpleNamespace(
+            unassign_ape_from_quarter=unassign,
+            items_deleted_with_ape_period=lambda *_a: 0),
         # MOD-M1: the kind, as on the month screen above (P5).
         set_status=lambda text, kind="muted": said.append((text, kind)),
         right_items=[],
