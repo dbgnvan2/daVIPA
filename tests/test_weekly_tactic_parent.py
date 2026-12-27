@@ -28,7 +28,7 @@ import pytest  # noqa: E402
 
 import customtkinter as ctk  # noqa: E402
 
-from src.getmoredone.models import ActionItem, Status  # noqa: E402
+from src.getmoredone.models import ActionItem, Status, TimeBlock  # noqa: E402
 from src.getmoredone.screens.hierarchical import HierarchicalScreen  # noqa: E402
 from src.getmoredone.weekly_tactic import parent_of, tactic_of  # noqa: E402
 from tests.weekly_tactic_fixtures import (  # noqa: E402
@@ -836,6 +836,121 @@ def test_wtpm55_non_tactic_id_deletes_nothing(tmp_path):
         surviving = {row["id"] for row in rows}
         assert outer.id in surviving
         assert inner.id in surviving
+    finally:
+        vps.close()
+
+
+def _block(vps, item_id):
+    """Put an item on the Plan."""
+    vps.db_manager.create_time_block(TimeBlock(
+        block_date="2026-02-25", start_time="09:00", end_time="09:30",
+        planned_minutes=30, item_id=item_id))
+
+
+def _count(vps, table):
+    return vps.db.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def _planned_week(vps):
+    """A tactic, a filed item and its subtask, each with a time block."""
+    tactic = make_week_item(vps, seed_ape(vps), title="W1")
+    child = make_daily_item(vps, title="Write", weekly_tactic_id=tactic.id)
+    grandchild = make_daily_item(vps, title="Quote", parent_id=child.id)
+    for item in (tactic, child, grandchild):
+        _block(vps, item.id)
+    return tactic
+
+
+def test_wtpm57_time_blocks_go_with_the_tactic(tmp_path):
+    """WTP-M5.7 — time blocks used to stop this delete part-way."""
+    vps = make_vps(tmp_path)
+    try:
+        tactic = _planned_week(vps)
+        other = make_daily_item(vps, title="Another item")
+        _block(vps, other.id)
+
+        assert vps.delete_weekly_action_item(tactic.id) is True
+
+        rows = vps.db.conn.execute("SELECT id FROM action_items").fetchall()
+        assert [row["id"] for row in rows] == [other.id]
+        blocks = vps.db.conn.execute("SELECT item_id FROM time_blocks").fetchall()
+        assert [row["item_id"] for row in blocks] == [other.id]
+    finally:
+        vps.close()
+
+
+def test_wtpm58_failed_delete_changes_nothing_and_says_so(tmp_path, monkeypatch):
+    """WTP-M5.8 — a failure on the last row undoes the rest, even after a save."""
+    vps = make_vps(tmp_path)
+    root = withdrawn_root()
+    try:
+        tactic = _planned_week(vps)
+        vps.db.conn.execute(
+            "CREATE TRIGGER stop BEFORE DELETE ON action_items "
+            "WHEN OLD.item_type = 'week' "
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        vps.db.conn.commit()
+        screen = _week_assignment_screen(root, vps)
+        import src.getmoredone.screens.weekly_items as wi
+        monkeypatch.setattr(wi.messagebox, "askyesno", lambda *_a, **_k: True)
+        said = []
+        monkeypatch.setattr(screen, "set_status", lambda *a: said.append(a))
+
+        screen.delete_weekly_row({"id": tactic.id, "title": "W1"})
+        make_daily_item(vps, title="A later save")
+
+        assert said == [("That weekly tactic could not be deleted. "
+                         "Nothing was changed.", "error")]
+        assert _count(vps, "action_items") == 4
+        assert _count(vps, "time_blocks") == 3
+    finally:
+        root.destroy()
+        vps.close()
+
+
+def test_wtpm59_planning_hub_delete_takes_time_blocks(tmp_path):
+    """WTP-M5.9 — the planning hub's cascade was refused by a time block."""
+    vps = make_vps(tmp_path)
+    try:
+        seg = vps.get_all_segments()[0]["id"]
+        vision = vps.create_tl_vision(
+            segment_description_id=seg, start_year=2026, end_year=2031,
+            title="V", vision_statement="S")
+        annual = vps.create_annual_vision(
+            tl_vision_id=vision, segment_description_id=seg, year=2026,
+            title="A", vision_statement="S")
+        plan = vps.create_annual_plan(
+            annual_vision_id=annual, segment_description_id=seg, year=2026,
+            theme="T", objective="O")
+        quarter = vps.create_quarter_initiative(
+            annual_plan_id=plan, segment_description_id=seg, quarter=1,
+            year=2026, title="Q", outcome_statement="O")
+        month = vps.create_month_tactic(
+            quarter_initiative_id=quarter, segment_description_id=seg, month=1,
+            year=2026, priority_focus="F", description="D")
+        week = vps.create_week_action(
+            month_tactic_id=month, segment_description_id=seg,
+            week_start_date="2026-01-19", week_end_date="2026-01-25",
+            title="W", description="D")
+        item = make_daily_item(vps, title="Planned")
+        vps.db.conn.execute(
+            "UPDATE action_items SET week_action_id = ? WHERE id = ?",
+            (week, item.id))
+        vps.db.conn.commit()
+        _block(vps, item.id)
+
+        vps.db.conn.execute(
+            "CREATE TRIGGER stop BEFORE DELETE ON week_actions "
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        assert vps.delete_week_action(week) is False
+        assert _count(vps, "action_items") == _count(vps, "time_blocks") == 1
+        vps.db.conn.execute("DROP TRIGGER stop")
+
+        assert vps.delete_week_action(week) is True
+
+        assert vps.get_week_action(week) is None
+        assert _count(vps, "action_items") == 0
+        assert _count(vps, "time_blocks") == 0
     finally:
         vps.close()
 
