@@ -23,6 +23,10 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Category, so the trash can seemed to do nothing.
 - **An action item with a time block on the Plan could not be deleted.** Its
   time blocks are now removed with it.
+- **Deleting a Weekly Tactic could stop part-way without a message** when it, or
+  an item under it, had a time block on the Plan. The delete now takes the time
+  blocks too, and a failed delete changes nothing and says so. Deletes in the
+  planning hub take the time blocks as well.
 
 ## [0.3.11] - 2026-12-26
 

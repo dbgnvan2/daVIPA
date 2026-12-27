@@ -25,11 +25,9 @@ features, and the long-standing bugs, requests and user stories at the end.
 
 ## Follow-up from the project delete batch (PHB-M7, filed 2026-12-26)
 
-- **PHB-A1 (high)** — `vps_manager.py::delete_weekly_action_item` deletes rows
-  without their time blocks and outside a transaction. With a block on the
-  tactic or an item under it, it raises part-way, the screen says nothing, and
-  the next save commits the half-finished delete. `delete_entity_cascade` also
-  skips time blocks, but by reading it rolls back.
+- **PHB-A2 (medium)** — the planning hub's delete buttons
+  (`screens/vps_planning.py`) show nothing when a delete fails. Nothing is
+  changed and the error is logged, but the button seems to do nothing.
 
 ## Follow-ups from the put-off count batch (POC, filed 2026-12-18)
 

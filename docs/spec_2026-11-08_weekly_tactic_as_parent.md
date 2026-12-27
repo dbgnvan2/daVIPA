@@ -250,6 +250,9 @@ Every `DatabaseManager` in it takes an explicit `tmp_path` database.
 | WTP-M5.4 | It deletes the week-filed items' own `parent_id` subtasks too, so the cascade leaves no orphan one level down. | `test_wtpm54_cascade_reaches_grandchildren` |
 | WTP-M5.5 | It still returns False, and deletes nothing, for an id that is not a week row. | existing `tests/test_vps_hub_crud.py` + `test_wtpm55_non_tactic_id_deletes_nothing` |
 | WTP-M5.6 | `tests/test_vps_hub_crud.py::test_delete_weekly_action_item_removes_children` is extended, not rewritten, to cover both link shapes. Reason on the record: **the behaviour changed intentionally** (WTP-D7). | that test |
+| WTP-M5.7 | The delete takes the time blocks of the tactic and of every item under it. | `test_wtpm57_time_blocks_go_with_the_tactic` |
+| WTP-M5.8 | The delete is all or nothing. A failure changes nothing and is shown on the status line. | `test_wtpm58_failed_delete_changes_nothing_and_says_so` |
+| WTP-M5.9 | The planning hub's cascade delete takes its items' time blocks too, and is all or nothing. | `test_wtpm59_planning_hub_delete_takes_time_blocks` |
 
 ### WTP-M6 — completion rollup (new behaviour, not parity)
 
