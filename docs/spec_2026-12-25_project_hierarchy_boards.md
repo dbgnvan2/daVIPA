@@ -38,8 +38,8 @@ down through Categories to Projects and their tasks.
   (all 2026), 26 projects (23 active, 3 completed), 2 open action items with
   an APE and no project.
 - **Every APE gets a starter project.** Creating an APE makes one, and opening
-  or refreshing the Project Board makes any that are missing
-  (`ensure_project_boards_for_all_apes`).
+  or refreshing the Project Board makes any that are missing. (The second half
+  was removed by M7.A.)
 - **Year rollover deliberately makes no starter projects** (`weekly_tactic.py`,
   "a project spans any timeframe"), but the next Project Board refresh makes
   them anyway.
@@ -192,6 +192,20 @@ runs use only the touched test files; CI runs the whole suite.
   pass unchanged.
 - **Longer panels.** A large group draws many rows. If it is slow with the
   user's data, that will be reported at the checkpoint, not hidden by a cap.
+
+## M7: deleting a project (added 2026-12-26)
+
+The trash can looked broken: the project was deleted, and the redraw then made
+a new starter for the now empty Category.
+
+| ID | Criterion | Test |
+|---|---|---|
+| M7.A | A deleted project stays deleted. Starters are made when a plan element is created, never when the board is drawn; a Category may have no project | `test_phb_m7a_deleted_project_stays_deleted` |
+| M7.B | With action items, the dialog gives open and finished counts and offers delete items, detach items, or cancel. Without any, it is a yes or no | `test_phb_m7b_plan_counts`, `test_phb_m7b_dialog_choices`, `test_phb_m7b_question_states_the_counts` |
+| M7.C | Delete items removes them, finished ones too. Items also in another project, and Weekly Tactics, are kept. Sub-items outside the project are kept and lose their parent | `test_phb_m7c_delete_items` |
+| M7.D | Detached items stay in their Category under "No project"; one with no APE takes the project's | `test_phb_m7d_detach_items` |
+| M7.E | A failure changes nothing and is shown on the notice line | `test_phb_m7e_all_or_nothing`, `test_phb_m7e_failure_is_reported` |
+| M7.F | Deleting an action item, here or in the item editor, removes its time blocks | `test_phb_m7f_item_with_time_blocks` |
 
 ## Adjacent issues found, not fixed
 

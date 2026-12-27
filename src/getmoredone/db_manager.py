@@ -775,9 +775,16 @@ class DatabaseManager(DBManagerProjectBoardsMixin, DBManagerCommitmentsMixin):
             self.db.conn.commit()
 
     def delete_action_item(self, item_id: str):
-        """Delete action item (cascades to links, logs, etc.)."""
-        self.db.conn.execute("DELETE FROM action_items WHERE id = ?", (item_id,))
-        self.db.conn.commit()
+        """Delete an action item with its links, logs and time blocks.
+
+        Purpose: ``time_blocks.item_id`` has no delete rule, so an item on the
+                 Plan could not be deleted at all.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M7.F
+        Tests:   tests/test_project_delete.py::test_phb_m7f_item_with_time_blocks
+        """
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM time_blocks WHERE item_id = ?", (item_id,))
+            conn.execute("DELETE FROM action_items WHERE id = ?", (item_id,))
 
     def complete_action_item(self, item_id: str) -> bool:
         """

@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from . import rank_order
-from .models import ProjectBoard, ProjectBoardLink, ProjectBoardStatus
+from .models import ProjectBoard, ProjectBoardLink, ProjectBoardStatus, Status
 
 
 class DBManagerProjectBoardsMixin:
@@ -71,10 +71,67 @@ class DBManagerProjectBoardsMixin:
         ))
         self.db.conn.commit()
 
-    def delete_project_board(self, board_id: str):
-        """Delete a project board and its task links."""
-        self.db.conn.execute("DELETE FROM project_boards WHERE id = ?", (board_id,))
-        self.db.conn.commit()
+    def get_project_delete_plan(self, board_id: str) -> Optional[Dict[str, Any]]:
+        """What deleting a project would affect, or None if it is gone.
+
+        Purpose: One reading behind both the question and the delete. An item
+                 that is also in another project, or is a Weekly Tactic (part
+                 of the plan, not of the project), is kept.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M7.B
+        Tests:   tests/test_project_delete.py::test_phb_m7b_plan_counts
+        """
+        conn = self.db.conn
+        board = conn.execute(
+            "SELECT title FROM project_boards WHERE id = ?", (board_id,)).fetchone()
+        if not board:
+            return None
+        rows = conn.execute("""
+            SELECT ai.id, ai.status,
+                   COALESCE(ai.item_type, '') = 'week' OR EXISTS (
+                       SELECT 1 FROM project_board_items other
+                        WHERE other.item_id = ai.id
+                          AND other.project_board_id != pbi.project_board_id) AS kept
+              FROM project_board_items pbi
+              JOIN action_items ai ON ai.id = pbi.item_id
+             WHERE pbi.project_board_id = ?
+        """, (board_id,)).fetchall()
+        return {
+            "title": board["title"],
+            "open": sum(r["status"] == Status.OPEN for r in rows),
+            "finished": sum(r["status"] != Status.OPEN for r in rows),
+            "kept": sum(bool(r["kept"]) for r in rows),
+            "deletable_ids": [r["id"] for r in rows if not r["kept"]],
+        }
+
+    def delete_project_board(self, board_id: str, delete_items: bool = False) -> bool:
+        """Delete a project with its notes and links; False if it was gone.
+
+        Purpose: Its action items are deleted too, or detached. A detached
+                 item with no Annual Plan Element takes the project's, so it
+                 stays in the Category it was listed under. All or nothing.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M7.C
+        Tests:   tests/test_project_delete.py::test_phb_m7c_delete_items
+                 tests/test_project_delete.py::test_phb_m7d_detach_items
+                 tests/test_project_delete.py::test_phb_m7e_all_or_nothing
+        """
+        with self.transaction() as conn:
+            plan = self.get_project_delete_plan(board_id)
+            if plan is None:
+                return False
+            for item_id in plan["deletable_ids"]:
+                if delete_items:
+                    self.delete_action_item(item_id)
+                    continue
+                conn.execute("""
+                    UPDATE action_items
+                       SET annual_plan_element_id = (
+                               SELECT annual_plan_element_id FROM project_boards
+                                WHERE id = ?),
+                           updated_at = ?
+                     WHERE id = ? AND annual_plan_element_id IS NULL
+                """, (board_id, datetime.now().isoformat(), item_id))
+            conn.execute("DELETE FROM project_boards WHERE id = ?", (board_id,))
+        return True
 
     def set_project_board_status(self, board_id: str, status: str) -> bool:
         """Update project board status.
@@ -804,6 +861,8 @@ class DBManagerProjectBoardsMixin:
 
         Purpose: A project runs across plan years, so a project of any status
                  in any year is enough; its id is returned and nothing is made.
+                 Called when a plan element is created, never when the board is
+                 drawn: that brought deleted projects straight back (M7.A).
         Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M2.F
         Tests:   tests/test_project_hierarchy_data.py::test_phb_m2f_no_second_year_starter
         """
@@ -825,17 +884,6 @@ class DBManagerProjectBoardsMixin:
             display_order=self._next_project_board_order(),
         )
         return self.create_project_board(board)
-
-    def ensure_project_boards_for_all_apes(self) -> int:
-        """Make the missing starter projects; returns how many were made."""
-        rows = self.db.conn.execute("SELECT id FROM annual_plan_elements ORDER BY year ASC, key_field ASC").fetchall()
-        created = 0
-        for row in rows:
-            if self._project_for_plan_lineage(row["id"]):
-                continue
-            self.ensure_project_board_for_ape(row["id"])
-            created += 1
-        return created
 
     def set_project_board_order(self, ordered_ids: List[str]):
         """Persist a left-to-right, top-to-bottom project note order.

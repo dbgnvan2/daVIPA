@@ -295,8 +295,7 @@ class VPSGroupsMixin:
         """Add a Category and, by default, this year's plan elements for it.
 
         Purpose: A Category added on the board can take projects at once. Its
-                 starter project is made here too, since the board would make
-                 it on the next refresh anyway.
+                 starter project is made here; the board does not make one.
         Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M3.F
         Tests:   tests/test_project_hierarchy_data.py::test_phb_m3f_add_category_creates_plan
                  tests/test_project_hierarchy_data.py::test_phb_m3g_duplicate_refused

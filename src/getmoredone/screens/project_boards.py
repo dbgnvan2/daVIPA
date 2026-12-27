@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from tkinter import messagebox
 from typing import TYPE_CHECKING, Optional
 
 import customtkinter as ctk
@@ -26,6 +25,7 @@ from .project_board_groups import GroupBoardMixin
 from .project_board_levels import (
     LEVEL_CATEGORIES, LEVEL_LABELS, LEVEL_PROJECTS, LEVEL_SUBSEGMENTS,
     ProjectBoardLevelBar)
+from .project_delete_dialog import confirm_delete_project
 from .project_link_notice import (
     confirm_exclusive_relink,
     describe_outstanding_multi_links,
@@ -1129,7 +1129,6 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
         ]
 
     def refresh(self):
-        self.db_manager.ensure_project_boards_for_all_apes()
         self.level_bar.reload()
         self.all_project_rows = self.db_manager.get_project_boards(
             show_pending=self.show_pending_var.get(),
@@ -1802,15 +1801,10 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
         self.refresh()
 
     def delete_project(self, board_id: str):
-        board = self.db_manager.get_project_board(board_id)
-        if not board:
-            return
-        if not messagebox.askyesno("Delete Project", f"Delete project '{board.title}'?", parent=self):
-            return
-        self.db_manager.delete_project_board(board_id)
-        if self.selected_board_id == board_id:
-            self.selected_board_id = None
-        self.refresh()
+        if confirm_delete_project(self, self.db_manager, board_id):
+            if self.selected_board_id == board_id:
+                self.selected_board_id = None
+            self.refresh()
 
     def set_board_status(self, board_id: str, status: str):
         # SVU-M3: reported on this screen's own notice line, because MOD-M2

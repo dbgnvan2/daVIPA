@@ -266,7 +266,7 @@ Filtering behavior:
 
 Board behavior:
 - **Every project has an APE (required)** — What: A project must be linked to an Annual Plan Element; the editor defaults new projects to `Contribution - Projects - Projects` as a catch-all and refuses to save without an APE. Why: The APE supplies each project's Segment/SubSegment/Category lineage, which drives card color and the Scheduler's Segment/SubSegment filters.
-- **Multiple projects may share one APE** — What: Several projects can point at the same APE (for example, many under the catch-all `Contribution - Projects - Projects`). Why: You are not limited to one project per planning element. A starter project is made for an APE only when its Category has no project in any year, whatever that project's status; you can add more.
+- **Multiple projects may share one APE** — What: Several projects can point at the same APE (for example, many under the catch-all `Contribution - Projects - Projects`). Why: You are not limited to one project per planning element. A starter project is made when an APE is created, and only if its Category has no project in any year, whatever that project's status; you can add more. Opening the board makes none, so a Category whose projects you delete stays empty.
 - **Color** — What: Note color comes from the APE category color. Why: Preserve planning lineage visually. If a card looks uncolored, its APE's category has no color set, or (on older data) the project had no APE — re-open the project, confirm the APE, and Save.
 - **Top title** — What: Each note shows `SubSegment - Category`. Why: Keep the planning context visible at a glance.
 - **Rank box** — What: A prominent number in the upper-left shows the board order position. Why: Make manual ordering obvious after dragging cards.
@@ -292,7 +292,7 @@ Note actions:
 - **Page (📄)** — What: Opens a small chooser asking "Create New Obsidian Note" or "Link Existing Obsidian Note", which delegates to the same dialogs used for Action Item notes. Why: Make the natural reading of the icon ("add a note here") match its behavior.
 - **Clock** — What: Set project note to Pending. Why: Hide it from the active board without deleting it.
 - **Check mark** — What: Set project note to Completed. Why: Remove it from the active board when finished.
-- **Trash can** — What: Delete the project note. Why: Remove obsolete project records when appropriate.
+- **Trash can** — What: Deletes the project with its notes and links. If it has action items, a dialog says how many are open and finished and asks what to do with them. **Delete project and items** also removes their logged time and their time blocks on the Plan. **Detach items, then delete project** keeps them in their Category, under "No project". Items that are also in another project, and Weekly Tactics, are kept either way. It cannot be undone; if any part fails, nothing is deleted. Why: Remove a project without losing work by accident.
 
 Filters:
 - **Toolbar wrap** — What: The Note Size slider, Compact Height and the hint line sit at the toolbar's right-hand edge, and on a narrow window they move to a second toolbar row; the search row and the multi-link warning stay on their own rows. Narrower still than the second row needs, they clip again; there is no minimum window size. Why: Reach every control at any window size.
@@ -1420,7 +1420,7 @@ Buttons (paired below):
   read-only in this respect: its rows have no Complete control, so there is
   nothing to ask about there.) Why: Track progress without silently closing a
   week that is not finished.
-- **Delete** — What: Deletes the item. Refused if the item has child items,
+- **Delete** — What: Deletes the item and its time blocks on the Plan. Refused if the item has child items,
   naming how many — including, for a Weekly Tactic, the items filed under it.
   Why: Remove obsolete tasks without losing the work underneath them.
   (Deleting a Weekly Tactic from the VSP screen's weekly list is a different

@@ -7,6 +7,23 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Deleting a project asks about its action items.** Delete them with the
+  project, or detach them so they stay in their Category with no project.
+
+### Changed
+
+- **The Project Board no longer creates projects when it opens.** A new
+  Category still gets a starter project; once you delete it, it stays deleted.
+
+### Fixed
+
+- **A deleted project came straight back** when it was the only one in its
+  Category, so the trash can seemed to do nothing.
+- **An action item with a time block on the Plan could not be deleted.** Its
+  time blocks are now removed with it.
+
 ## [0.3.11] - 2026-12-26
 
 ### Added
