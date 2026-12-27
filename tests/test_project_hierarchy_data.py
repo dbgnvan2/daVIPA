@@ -359,7 +359,7 @@ def test_phb_m2f_no_second_year_starter(manager, status):
     diet = _plan(manager, "Health", "Diet", 2027)
 
     assert dbm.ensure_project_board_for_ape(next_year) == existing
-    assert dbm.ensure_project_boards_for_all_apes() == 1
+    dbm.ensure_project_board_for_ape(diet)
 
     owners = [r["annual_plan_element_id"] for r in dbm.db.conn.execute(
         "SELECT annual_plan_element_id FROM project_boards")]
@@ -369,11 +369,10 @@ def test_phb_m2f_no_second_year_starter(manager, status):
 
 
 def test_phb_m2f_two_empty_years_get_one_starter(manager):
-    _plan(manager, "Health", "Fitness", 2026)
-    _plan(manager, "Health", "Fitness", 2027)
+    years = [_plan(manager, "Health", "Fitness", year) for year in (2026, 2027)]
     dbm = manager.db_manager
-    assert dbm.ensure_project_boards_for_all_apes() == 1
-    assert dbm.ensure_project_boards_for_all_apes() == 0
+    first, second = map(dbm.ensure_project_board_for_ape, years)
+    assert first == second
     assert len(dbm.get_project_boards()) == 1
 
 
@@ -562,8 +561,7 @@ def test_phb_m3f_add_category_creates_plan(manager):
         category_id=cat_id)["plan_elements"]] == [year]
     rows = _tree(manager)
     assert len(rows["annual_vision_elements"]) == 1
-    # The starter is there already, so opening the board adds nothing.
-    assert manager.db_manager.ensure_project_boards_for_all_apes() == 0
+    assert len(manager.db_manager.get_project_boards()) == 1, "its starter"
 
 
 def test_phb_m3g_duplicate_refused(manager):

@@ -443,33 +443,6 @@ def test_project_board_links_crud(tmp_path):
         db.close()
 
 
-def test_project_board_backfill_for_existing_apes(tmp_path):
-    db_path = tmp_path / "project_board_backfill.db"
-    manager = VPSManager(str(db_path))
-    try:
-        segment_name = manager.get_all_segments(active_only=False)[0]["name"]
-        manager.create_vision_subsegment(segment_name, "Backfill One")
-        manager.create_vision_subsegment(segment_name, "Backfill Two")
-        ve1 = manager.create_or_get_vision_element(segment_name, "Backfill One", "Category One")
-        ve2 = manager.create_or_get_vision_element(segment_name, "Backfill Two", "Category Two")
-        ids1 = manager.create_annual_records_from_vision_element(2026, ve1)
-        manager.create_annual_records_from_vision_element(2026, ve2)
-
-        manager.db_manager.db.conn.execute(
-            "DELETE FROM project_boards WHERE annual_plan_element_id = ?",
-            (ids1["annual_plan_element_id"],),
-        )
-        manager.db_manager.db.conn.commit()
-
-        created = manager.db_manager.ensure_project_boards_for_all_apes()
-        assert created >= 1
-
-        boards = manager.db_manager.get_project_boards()
-        assert len(boards) == 2
-    finally:
-        manager.close()
-
-
 def test_project_board_order_persists(tmp_path):
     db_path = tmp_path / "project_board_order.db"
     manager = VPSManager(str(db_path))

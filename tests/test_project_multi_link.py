@@ -13,6 +13,7 @@ a control that renders but never reaches the database fails here (P25).
 """
 
 import pathlib
+from tkinter import messagebox
 from types import SimpleNamespace
 
 import pytest
@@ -79,7 +80,7 @@ def answers(monkeypatch):
         seen["messages"].append(message)
         return seen["reply"]
 
-    monkeypatch.setattr(pb.messagebox, "askyesno", _ask)
+    monkeypatch.setattr(messagebox, "askyesno", _ask)
     return seen
 
 
@@ -1250,7 +1251,7 @@ def test_c6_creating_an_item_from_a_board_files_it_exclusively(tmp_path, monkeyp
         # An error here would be swallowed by the method's own try/except and
         # reported as a messagebox, so make that loud instead of silent.
         errors = []
-        monkeypatch.setattr(pb.messagebox, "showerror",
+        monkeypatch.setattr(messagebox, "showerror",
                             lambda *a, **k: errors.append(a))
 
         opened = []

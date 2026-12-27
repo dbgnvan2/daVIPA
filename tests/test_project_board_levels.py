@@ -59,7 +59,7 @@ def world(tmp_path, monkeypatch):
         w.dbm.link_action_item_to_project_board(w.project[project], w.item[title])
     w.item["Stretch"] = w.dbm.create_action_item(ActionItem(
         who="me", title="Stretch", annual_plan_element_id=w.ape["Fitness"]))
-    # Opening the board makes a starter for each Category without a project.
+    w.dbm.ensure_project_board_for_ape(w.ape["Diet"])  # an untouched starter
     yield w
     vps.close()
 
