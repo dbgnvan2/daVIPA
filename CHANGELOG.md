@@ -27,6 +27,8 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   an item under it, had a time block on the Plan. The delete now takes the time
   blocks too, and a failed delete changes nothing and says so. Deletes in the
   planning hub take the time blocks as well.
+- **Removing an Annual Plan Element from a quarter or month did not say it
+  deletes action items.** The prompt now gives the number.
 
 ## [0.3.11] - 2026-12-26
 

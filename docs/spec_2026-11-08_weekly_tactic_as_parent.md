@@ -253,6 +253,7 @@ Every `DatabaseManager` in it takes an explicit `tmp_path` database.
 | WTP-M5.7 | The delete takes the time blocks of the tactic and of every item under it. | `test_wtpm57_time_blocks_go_with_the_tactic` |
 | WTP-M5.8 | The delete is all or nothing. A failure changes nothing and is shown on the status line. | `test_wtpm58_failed_delete_changes_nothing_and_says_so` |
 | WTP-M5.9 | The planning hub's cascade delete takes its items' time blocks too, and is all or nothing. | `test_wtpm59_planning_hub_delete_takes_time_blocks` |
+| WTP-M5.10 | Remove APE, by quarter or month, names how many Action Items it will delete, and reports a refused delete as a problem. | `test_wtpm510_remove_ape_names_the_items` |
 
 ### WTP-M6 — completion rollup (new behaviour, not parity)
 

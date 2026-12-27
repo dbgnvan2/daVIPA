@@ -21,6 +21,19 @@ import customtkinter as ctk
 from ..theme import button_style, combo_box_style, status_text_color
 
 
+def deleted_items_note(count: int) -> str:
+    """The sentence a Remove APE prompt adds when Action Items go with it.
+
+    Spec:  docs/spec_2026-11-08_weekly_tactic_as_parent.md#wtp-m5
+    Tests: tests/test_weekly_tactic_parent.py::test_wtpm510_remove_ape_names_the_items
+    """
+    if not count:
+        return ""
+    noun = "Action Item" if count == 1 else "Action Items"
+    return (f"\n\nThis will also delete {count} {noun} planned under it. "
+            f"This cannot be undone.")
+
+
 def describe_lineage(row) -> str:
     """One VSP row as a line of text: Segment / SubSegment / Category.
 

@@ -11,7 +11,8 @@ from ..date_utils import months_of_quarter, quarter_of_month
 from ..theme import button_style, semantic_colors, status_text_color
 from ..weekly_tactic_logging import get_weekly_tactic_logger
 from .chip_table import APE_LEFT_COLUMNS, APE_RIGHT_COLUMNS, ChipTable, panel_fitter
-from .pick_record_dialog import describe_lineage, open_pick_record_dialog
+from .pick_record_dialog import (
+    deleted_items_note, describe_lineage, open_pick_record_dialog)
 from .row_drag import RowDragSource
 from .segment_color_utils import load_latest_lineage_color_maps, resolve_lineage_colors
 from .split_panel import SPLITTER_WIDTH, SplitPanel
@@ -691,7 +692,9 @@ class APEPeriodViewScreen(StatusNoticeMixin, ctk.CTkFrame):
             return
         _year, quarter, month = parsed
         label = row.get("key_field") or "this APE"
-        if not messagebox.askyesno("Remove APE", f"Remove {label} from Month M{month}?", icon="warning"):
+        prompt = f"Remove {label} from Month M{month}?" + deleted_items_note(
+            self.vps_manager.items_deleted_with_ape_period(row["id"], quarter, month))
+        if not messagebox.askyesno("Remove APE", prompt, icon="warning"):
             return
         ok = self._remove_one(row["id"], quarter, month)
         self.refresh_lists()

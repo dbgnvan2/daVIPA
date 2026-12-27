@@ -528,6 +528,39 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
             )
         return True
 
+    def _rows_for_ape_period(self, ape: Dict[str, Any], quarter: int,
+                             month: Optional[int] = None) -> List[Dict[str, Any]]:
+        """The rows Remove APE deletes: quarter initiatives, or month tactics."""
+        annual_initiative = self._find_annual_initiative_for_ape(ape)
+        if not annual_initiative:
+            return []
+        year = int(ape["year"])
+        quarters = self.get_quarter_initiatives(
+            annual_initiative_id=annual_initiative["id"], quarter=quarter,
+            year=year, active_only=False)
+        if month is None or not quarters:
+            return quarters
+        return self.get_month_tactics(
+            quarter_initiative_id=quarters[0]["id"], month=month, year=year,
+            active_only=False)
+
+    def items_deleted_with_ape_period(self, ape_id: str, quarter: int,
+                                      month: Optional[int] = None) -> int:
+        """How many Action Items Remove APE will delete.
+
+        Purpose: the prompt names them, because the delete takes their time
+                 blocks too.
+        Spec:    docs/spec_2026-11-08_weekly_tactic_as_parent.md#wtp-m5
+        Tests:   tests/test_weekly_tactic_parent.py::test_wtpm510_remove_ape_names_the_items
+        """
+        ape = self._get_annual_plan_element_row(ape_id)
+        if not ape:
+            return 0
+        kind = "quarter_initiative" if month is None else "month_tactic"
+        return sum(
+            self.get_cascade_delete_preview(kind, row["id"]).get("action_items", 0)
+            for row in self._rows_for_ape_period(ape, quarter, month))
+
     def unassign_ape_from_quarter(self, ape_id: str, quarter: int) -> bool:
         if quarter not in (1, 2, 3, 4):
             return False
@@ -537,17 +570,9 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
 
         self.set_annual_plan_element_quarter(ape_id, quarter, False)
         self._clear_quarter_month_flags(ape_id, quarter)
-        annual_initiative = self._find_annual_initiative_for_ape(ape)
-        if annual_initiative:
-            matches = self.get_quarter_initiatives(
-                annual_initiative_id=annual_initiative["id"],
-                quarter=quarter,
-                year=int(ape["year"]),
-                active_only=False,
-            )
-            for row in matches:
-                self.delete_quarter_initiative(row["id"])
-        return True
+        # A list, not a generator: every row is tried before the result is read.
+        return all([self.delete_quarter_initiative(row["id"])
+                    for row in self._rows_for_ape_period(ape, quarter)])
 
     def assign_ape_to_month(self, ape_id: str, quarter: int, month: int) -> bool:
         """Assign an APE to a month, and to the quarter that month belongs to.
@@ -620,24 +645,8 @@ class VPSManager(VPSPlanningMixin, VPSTaxonomyMixin, VPSGroupsMixin):
             return False
 
         self.set_annual_plan_element_month(ape_id, month, False)
-        annual_initiative = self._find_annual_initiative_for_ape(ape)
-        if annual_initiative:
-            quarter_rows = self.get_quarter_initiatives(
-                annual_initiative_id=annual_initiative["id"],
-                quarter=quarter,
-                year=int(ape["year"]),
-                active_only=False,
-            )
-            if quarter_rows:
-                month_rows = self.get_month_tactics(
-                    quarter_initiative_id=quarter_rows[0]["id"],
-                    month=month,
-                    year=int(ape["year"]),
-                    active_only=False,
-                )
-                for row in month_rows:
-                    self.delete_month_tactic(row["id"])
-        return True
+        return all([self.delete_month_tactic(row["id"])
+                    for row in self._rows_for_ape_period(ape, quarter, month)])
 
     def _get_annual_plan_element_row(self, ape_id: str) -> Optional[Dict[str, Any]]:
         row = self.db.conn.execute(
