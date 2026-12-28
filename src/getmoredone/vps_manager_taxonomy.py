@@ -1203,7 +1203,13 @@ class VPSTaxonomyMixin:
         color_hex: str,
         description: str,
         vision_text: str,
+        subsegment_id: Optional[str] = None,
     ) -> bool:
+        """Save a Category's fields, and move it if ``subsegment_id`` is new.
+
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.A
+        Tests:   tests/test_project_lineage_moves.py::test_phb_m8a_move_keeps_everything_attached
+        """
         new_name = (name or "").strip()
         if not new_name:
             raise ValueError("Category name is required.")
@@ -1212,11 +1218,16 @@ class VPSTaxonomyMixin:
         if color_hex and stored_color is None:
             raise ValueError("Invalid color. Use #RRGGBB.")
         row = self.db.conn.execute(
-            "SELECT id, name FROM vision_categories WHERE id = ?",
+            "SELECT id, name, subsegment_id FROM vision_categories WHERE id = ?",
             (category_id,),
         ).fetchone()
         if not row:
             return False
+        if subsegment_id and subsegment_id != row["subsegment_id"]:
+            with self.db_manager.transaction():
+                self._move_vision_category(row, subsegment_id, new_name)
+                return self.update_vision_category(
+                    category_id, new_name, color_hex, description, vision_text)
         if new_name.lower() != (row["name"] or "").strip().lower():
             self.rename_vision_category(category_id, new_name)
         cur = self.db.conn.execute(
@@ -1225,6 +1236,50 @@ class VPSTaxonomyMixin:
         )
         self.db.conn.commit()
         return cur.rowcount > 0
+
+    def _move_vision_category(self, category: sqlite3.Row, subsegment_id: str,
+                              new_name: str) -> None:
+        """Put a Category under another SubSegment of the same Segment.
+
+        Purpose: Name and parent change together, because the name only has to
+                 be free where the Category is going. Must run inside a
+                 transaction. Another Segment is refused: initiatives, tactics
+                 and tasks store their Segment and would keep the old one.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.B
+        Tests:   tests/test_project_lineage_moves.py::test_phb_m8b_a_taken_name_is_refused
+                 tests/test_project_lineage_moves.py::test_phb_m8b_another_segment_is_refused
+                 tests/test_project_lineage_moves.py::test_phb_m8b_a_failure_changes_nothing
+        """
+        conn = self.db.conn
+        target = conn.execute(
+            "SELECT name, segment_id FROM vision_subsegments WHERE id = ?",
+            (subsegment_id,)).fetchone()
+        if not target:
+            raise ValueError("That SubSegment no longer exists.")
+        current = conn.execute(
+            "SELECT segment_id FROM vision_subsegments WHERE id = ?",
+            (category["subsegment_id"],)).fetchone()
+        if target["segment_id"] != current["segment_id"]:
+            raise ValueError("A Category can only move within its own Segment.")
+        if conn.execute(
+                "SELECT 1 FROM vision_categories "
+                "WHERE subsegment_id = ? AND LOWER(name) = LOWER(?)",
+                (subsegment_id, new_name)).fetchone():
+            raise ValueError(
+                f"Category '{new_name}' already exists in {target['name']}.")
+
+        now = datetime.now().isoformat()
+        conn.execute(
+            "UPDATE vision_categories SET subsegment_id = ?, name = ?, updated_at = ? "
+            "WHERE id = ?", (subsegment_id, new_name, now, category["id"]))
+        elements = conn.execute(
+            "SELECT id FROM vision_elements WHERE category_id = ?",
+            (category["id"],)).fetchall()
+        for element in elements:
+            conn.execute(
+                "UPDATE vision_elements SET subsegment_id = ?, updated_at = ? "
+                "WHERE id = ?", (subsegment_id, now, element["id"]))
+            self._sync_vision_element_derived_fields(element["id"])
 
     def delete_vision_subsegment(self, subsegment_id: str) -> bool:
         """Delete a SubSegment, or raise GroupHasDependentsError if it is in use.
