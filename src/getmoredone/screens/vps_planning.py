@@ -930,7 +930,7 @@ class VPSPlanningScreen(StatusNoticeMixin, ctk.CTkFrame):
         """Show a dialog to select which segment to create a vision for."""
         dialog = ctk.CTkToplevel(self)
         dialog.title("Select Life Segment")
-        dialog.geometry("400x300")
+        dialog.minsize(400, 1)
         dialog.transient(self)
         dialog.grab_set()
 

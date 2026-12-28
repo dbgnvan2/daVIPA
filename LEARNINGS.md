@@ -164,6 +164,27 @@ Newest first. Format:
 > **Issue** → **Root cause** (tag the pattern `Pn`) → **What would have caught it** →
 > **Fix** → **Rule**
 
+### 2026-12-28 — the Delete box cut off its own buttons for eleven months
+
+**Issue** → The Delete confirmation was fixed at 400x150. Its contents need 163 px of
+height with a one-line title and 223 with a long one, so Cancel and Delete were cut off.
+Five more dialogs or cases were short: Cannot Delete (152 in 150), Rename Group/Category
+(264 in 250), the Life Segment picker from four segments up (486 in 300 with seven), and
+the segment delete warning (582 in 500 with ten kinds of record).
+**Root cause** → P46. The height was typed by hand and never compared with the contents.
+The box was too short in the commit that added it (`c7b5cf0`, 2026-01-14); nothing broke
+it later. The text also varies: a title wraps, and a list has one row per record. Tk gives
+no error when a window is too small, it just clips what was packed last, and the buttons
+are packed last.
+**What would have caught it** → Comparing `winfo_reqheight()` with the size asked for. The
+tests could not: they replace the widgets with doubles or read only the text, and no test
+built this dialog.
+**Fix** → `minsize(width, 1)` in place of `geometry("WxH")`, so Tk sets the height from
+the contents. `tests/test_small_dialogs_fit.py` measures each one with short and long text.
+**Rule** → Do not give a dialog a fixed height unless its middle scrolls or stretches.
+Set a minimum width, build the contents, then centre it. A new small dialog gets a row in
+that test, with its longest realistic text.
+
 ### 2026-08-19 — a test suite that could not fail, and one that opened the live database
 
 **Issue** → `BACKLOG.md` carried "two tests `return` a bool instead of asserting"

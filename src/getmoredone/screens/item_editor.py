@@ -1728,15 +1728,9 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
             # Show error message - deletion not allowed
             error_dialog = ctk.CTkToplevel(self)
             error_dialog.title("Cannot Delete")
-            error_dialog.geometry("400x150")
+            error_dialog.minsize(400, 1)
             error_dialog.transient(self)
             error_dialog.grab_set()
-
-            # Center on parent
-            error_dialog.update_idletasks()
-            x = self.winfo_rootx() + (self.winfo_width() - 400) // 2
-            y = self.winfo_rooty() + (self.winfo_height() - 150) // 2
-            error_dialog.geometry(f"400x150+{x}+{y}")
 
             message = (
                 f"Cannot delete this item.\n\n"
@@ -1757,6 +1751,12 @@ class ItemEditorDialog(StatusNoticeMixin, TrackedAfterMixin,
                 command=error_dialog.destroy,
                 width=100
             ).pack(pady=10)
+
+            # Center on parent, once the contents have set the size
+            error_dialog.update_idletasks()
+            x = self.winfo_rootx() + (self.winfo_width() - error_dialog.winfo_width()) // 2
+            y = self.winfo_rooty() + (self.winfo_height() - error_dialog.winfo_height()) // 2
+            error_dialog.geometry(f"+{x}+{y}")
 
             return  # Don't proceed with deletion
 

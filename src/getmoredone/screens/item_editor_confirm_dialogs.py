@@ -15,7 +15,9 @@ class DeleteConfirmDialog(ctk.CTkToplevel):
         self.confirmed = False
 
         self.title("Confirm Delete")
-        self.geometry("400x150")
+        # Width only: the title wraps, so the height has to follow the text.
+        # Tests: tests/test_small_dialogs_fit.py
+        self.minsize(400, 1)
 
         # Center on parent
         self.transient(parent)
@@ -69,7 +71,7 @@ class DeleteChildrenWarningDialog(ctk.CTkToplevel):
         self.confirmed = False
 
         self.title("Warning: Item Has Children")
-        self.geometry("450x180")
+        self.minsize(450, 1)
 
         # Center on parent
         self.transient(parent)

@@ -430,7 +430,7 @@ class SettingsVSPSegmentsMixin:
             # Create custom dialog for typed confirmation
             dialog = ctk.CTkToplevel(self)
             dialog.title("Confirm Cascade Deletion")
-            dialog.geometry("600x500")
+            dialog.minsize(600, 1)
             dialog.transient(self)
             dialog.grab_set()
 

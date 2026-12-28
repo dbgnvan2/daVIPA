@@ -1191,15 +1191,9 @@ class SettingsScreen(
         # Create dialog
         dialog = ctk.CTkToplevel(self)
         dialog.title(f"Rename {factor_type.capitalize()}")
-        dialog.geometry("500x250")
+        dialog.minsize(500, 1)
         dialog.transient(self)
         dialog.grab_set()
-
-        # Center dialog
-        dialog.update_idletasks()
-        x = (dialog.winfo_screenwidth() // 2) - (dialog.winfo_width() // 2)
-        y = (dialog.winfo_screenheight() // 2) - (dialog.winfo_height() // 2)
-        dialog.geometry(f"+{x}+{y}")
 
         # Content
         ctk.CTkLabel(
@@ -1268,6 +1262,12 @@ class SettingsScreen(
             side="left", padx=5)
         ctk.CTkButton(btn_frame, text="Cancel",
                       command=dialog.destroy).pack(side="left", padx=5)
+
+        # Center dialog, once the contents have set the size
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() // 2) - (dialog.winfo_width() // 2)
+        y = (dialog.winfo_screenheight() // 2) - (dialog.winfo_height() // 2)
+        dialog.geometry(f"+{x}+{y}")
 
     def delete_factor_value(self, value: str, factor_type: str):
         """Delete an organizational factor value."""
