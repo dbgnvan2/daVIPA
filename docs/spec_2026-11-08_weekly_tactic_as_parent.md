@@ -254,6 +254,8 @@ Every `DatabaseManager` in it takes an explicit `tmp_path` database.
 | WTP-M5.8 | The delete is all or nothing. A failure changes nothing and is shown on the status line. | `test_wtpm58_failed_delete_changes_nothing_and_says_so` |
 | WTP-M5.9 | The planning hub's cascade delete takes its items' time blocks too, and is all or nothing. | `test_wtpm59_planning_hub_delete_takes_time_blocks` |
 | WTP-M5.10 | Remove APE, by quarter or month, names how many Action Items it will delete, and reports a refused delete as a problem. | `test_wtpm510_remove_ape_names_the_items` |
+| WTP-M5.11 | A refused delete in the planning hub is shown on its status line, for every record type; the next successful delete clears it. | `tests/test_vps_delete_notice.py::test_wtpm511_a_refused_delete_is_reported_then_cleared` |
+| WTP-M5.12 | A TL Vision with Annual Visions is refused with the reason, before any confirmation. | `tests/test_vps_delete_notice.py::test_wtpm512_a_vision_with_children_is_refused_before_asking` |
 
 ### WTP-M6 — completion rollup (new behaviour, not parity)
 

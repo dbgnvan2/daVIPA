@@ -1205,64 +1205,67 @@ class VPSPlanningScreen(StatusNoticeMixin, ctk.CTkFrame):
             icon='warning'
         )
 
-    def _show_error_has_children(self, entity_type: str):
-        """Report that deletion is refused because of child records."""
-        self.set_status(
-            f"This {entity_type} has child records. Delete those first.",
-            "error")
+    def _delete_and_report(self, entity_type: str, name: str, entity_id: str):
+        """Confirm, delete, and say so when the delete is refused.
+
+        Spec:  docs/spec_2026-11-08_weekly_tactic_as_parent.md#wtp-m5
+        Tests: tests/test_vps_delete_notice.py::test_wtpm511_a_refused_delete_is_reported_then_cleared
+        """
+        if not self._confirm_cascade_delete(entity_type, name, entity_id):
+            return
+        if getattr(self.vps_manager, f"delete_{entity_type}")(entity_id):
+            self.clear_status()
+            self.refresh()
+        else:
+            self.set_status(
+                f"{name or 'This record'} could not be deleted. "
+                "Nothing was changed.", "error")
 
     def delete_tl_vision(self, vision_id: str):
         """Delete a TL Vision."""
         vision = self.vps_manager.get_tl_vision(vision_id)
         if vision:
-            if self._confirm_cascade_delete("tl_vision", vision['title'], vision_id):
-                if self.vps_manager.delete_tl_vision(vision_id):
-                    self.refresh()
+            # The manager refuses this one, so do not ask about a cascade first.
+            if self.vps_manager.get_cascade_delete_preview(
+                    "tl_vision", vision_id).get("annual_visions"):
+                self.set_status(
+                    f"{vision['title']} has Annual Visions under it. "
+                    f"Delete those first.", "error")
+                return
+            self._delete_and_report("tl_vision", vision['title'], vision_id)
 
     def delete_annual_vision(self, vision_id: str):
         """Delete an Annual Vision."""
         vision = self.vps_manager.get_annual_vision(vision_id)
         if vision:
-            if self._confirm_cascade_delete("annual_vision", vision['title'], vision_id):
-                if self.vps_manager.delete_annual_vision(vision_id):
-                    self.refresh()
+            self._delete_and_report("annual_vision", vision['title'], vision_id)
 
     def delete_annual_plan(self, plan_id: str):
         """Delete an Annual Plan."""
         plan = self.vps_manager.get_annual_plan(plan_id)
         if plan:
-            if self._confirm_cascade_delete("annual_plan", plan['theme'], plan_id):
-                if self.vps_manager.delete_annual_plan(plan_id):
-                    self.refresh()
+            self._delete_and_report("annual_plan", plan['theme'], plan_id)
 
     def delete_annual_initiative(self, initiative_id: str):
         """Delete an Annual Initiative."""
         initiative = self.vps_manager.get_annual_initiative(initiative_id)
         if initiative:
-            if self._confirm_cascade_delete("annual_initiative", initiative['title'], initiative_id):
-                if self.vps_manager.delete_annual_initiative(initiative_id):
-                    self.refresh()
+            self._delete_and_report("annual_initiative", initiative['title'], initiative_id)
 
     def delete_quarter_initiative(self, initiative_id: str):
         """Delete a Quarter Initiative."""
         initiative = self.vps_manager.get_quarter_initiative(initiative_id)
         if initiative:
-            if self._confirm_cascade_delete("quarter_initiative", initiative['title'], initiative_id):
-                if self.vps_manager.delete_quarter_initiative(initiative_id):
-                    self.refresh()
+            self._delete_and_report("quarter_initiative", initiative['title'], initiative_id)
 
     def delete_month_tactic(self, tactic_id: str):
         """Delete a Month Tactic."""
         tactic = self.vps_manager.get_month_tactic(tactic_id)
         if tactic:
-            if self._confirm_cascade_delete("month_tactic", tactic['priority_focus'], tactic_id):
-                if self.vps_manager.delete_month_tactic(tactic_id):
-                    self.refresh()
+            self._delete_and_report("month_tactic", tactic['priority_focus'], tactic_id)
 
     def delete_week_action(self, action_id: str):
         """Delete a Week Action."""
         action = self.vps_manager.get_week_action(action_id)
         if action:
-            if self._confirm_cascade_delete("week_action", action['title'], action_id):
-                if self.vps_manager.delete_week_action(action_id):
-                    self.refresh()
+            self._delete_and_report("week_action", action['title'], action_id)

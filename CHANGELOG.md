@@ -29,6 +29,9 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   planning hub take the time blocks as well.
 - **Removing an Annual Plan Element from a quarter or month did not say it
   deletes action items.** The prompt now gives the number.
+- **A refused delete in the planning hub showed nothing.** It now says why on
+  the status line. A TL Vision that still has Annual Visions is refused before
+  the confirmation, which used to list records it would not delete.
 
 ## [0.3.11] - 2026-12-26
 

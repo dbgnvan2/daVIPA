@@ -23,12 +23,6 @@ One batch at a time in this checkout (`CLAUDE.md`). What is here is open work:
 adjacent issues from recent batches, screen reports, the carried-forward
 features, and the long-standing bugs, requests and user stories at the end.
 
-## Follow-up from the project delete batch (PHB-M7, filed 2026-12-26)
-
-- **PHB-A2 (medium)** — the planning hub's delete buttons
-  (`screens/vps_planning.py`) show nothing when a delete fails. Nothing is
-  changed and the error is logged, but the button seems to do nothing.
-
 ## Follow-ups from the put-off count batch (POC, filed 2026-12-18)
 
 Spec: `docs/spec_2026-12-18_put_off_count.md`.
