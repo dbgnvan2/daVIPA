@@ -223,7 +223,7 @@ project.
 | M8.D | The project editor's Category list shows only the chosen SubSegment's Categories; a lone one is selected, otherwise the user chooses | `test_phb_m8d_categories_follow_the_subsegment` |
 | M8.E | The two dropdowns and the plan element list always agree. A project keeps its plan year if the new Category has it, else this year's plan element, else the latest | `test_phb_m8e_the_three_dropdowns_agree`, `test_phb_m8e_a_new_project_uses_this_year` |
 | M8.F | A Category with no plan element is listed, but saving is refused with the reason | `test_phb_m8f_a_category_without_a_plan_is_refused` |
-| M8.G | Tasks that had the project's old plan element move with it; other tasks, Weekly Tactics and tasks filed under one do not, and the last are counted on the notice line | `test_phb_m8g_tasks_follow_their_project`, `test_phb_m8g_other_edits_leave_tasks_alone`, `test_phb_m8g_all_or_nothing`, `test_phb_m8g_week_filed_tasks_stay`, `test_phb_m8g_the_notice_counts_tasks_left_behind` |
+| M8.G | Tasks that had the project's old plan element move with it; other tasks, Weekly Tactics and tasks filed under one do not, and the last are counted on the notice line | `test_phb_m8g_tasks_follow_their_project`, `test_phb_m8g_other_edits_leave_tasks_alone`, `test_phb_m8g_all_or_nothing`, `test_phb_m8g_week_filed_tasks_stay`, `test_phb_m8g_week_filed_tasks_are_counted_in_any_year`, `test_phb_m8g_the_notice_counts_tasks_left_behind` |
 | M8.H | If a filter hides the moved card, the notice line says so | `test_phb_m8h_a_category_moved_out_of_view`, `test_phb_m8h_a_project_moved_out_of_view` |
 
 A task filed under a Weekly Tactic stays in that tactic's Category, and the

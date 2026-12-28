@@ -96,7 +96,9 @@ class DBManagerProjectBoardsMixin:
         Tests:   tests/test_project_lineage_moves.py::test_phb_m8g_tasks_follow_their_project
                  tests/test_project_lineage_moves.py::test_phb_m8g_all_or_nothing
                  tests/test_project_lineage_moves.py::test_phb_m8g_week_filed_tasks_stay
-        Returns: How many stayed because they are filed under a Weekly Tactic.
+                 tests/test_project_lineage_moves.py::test_phb_m8g_week_filed_tasks_are_counted_in_any_year
+        Returns: How many stayed because they are filed under a Weekly Tactic,
+                 in any plan year of the Category the project left.
                  Saving such a task takes the plan element from its tactic, so
                  moving one would last only until its next save.
         """
@@ -123,9 +125,15 @@ class DBManagerProjectBoardsMixin:
             SELECT COUNT(*) AS n
               FROM project_board_items pbi
               JOIN action_items ai ON ai.id = pbi.item_id
-             WHERE pbi.project_board_id = ? AND ai.annual_plan_element_id = ?
+              JOIN annual_plan_elements ape ON ape.id = ai.annual_plan_element_id
+              JOIN annual_plan_elements old ON old.id = :old_ape
+             WHERE pbi.project_board_id = :board
+               AND ai.weekly_tactic_id IS NOT NULL
                AND COALESCE(ai.item_type, '') != 'week'
-        """, (board_id, old_ape)).fetchone()["n"]
+               AND ape.vision_element_id = old.vision_element_id
+               AND ape.id != :new_ape
+        """, {"board": board_id, "old_ape": old_ape,
+              "new_ape": new_ape}).fetchone()["n"]
 
     def get_project_delete_plan(self, board_id: str) -> Optional[Dict[str, Any]]:
         """What deleting a project would affect, or None if it is gone.
