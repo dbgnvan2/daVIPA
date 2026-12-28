@@ -3,13 +3,18 @@
 Spec: docs/spec_2026-12-25_project_hierarchy_boards.md#M8
 """
 
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from src.getmoredone.models import ActionItem, ProjectBoard
 from src.getmoredone.vps_manager import VPSManager
+
+#: A week inside this year, whatever year the suite runs in: a task is filed
+#: to the plan element of its week's year, and the fixtures make this year's.
+MONDAY = date(date.today().year, 6, 15)
+MONDAY -= timedelta(days=MONDAY.weekday())
 
 
 @pytest.fixture
@@ -142,7 +147,8 @@ def filed(world):
     add("nowhere", None)
     add("not linked", w.ape["Fitness"], linked=False)
     add("week", w.ape["Fitness"], item_type="week",
-        start_date="2026-12-21", due_date="2026-12-27")
+        start_date=MONDAY.isoformat(),
+        due_date=(MONDAY + timedelta(days=6)).isoformat())
     return w
 
 
@@ -204,7 +210,7 @@ def test_phb_m8g_week_filed_tasks_stay(filed):
     w = filed
     task = w.dbm.get_action_item(w.item["done"])
     task.weekly_tactic_id = w.item["week"]
-    task.start_date = "2026-12-22"
+    task.start_date = (MONDAY + timedelta(days=1)).isoformat()
     w.dbm.update_action_item(task)
 
     board = w.dbm.get_project_board(w.project)

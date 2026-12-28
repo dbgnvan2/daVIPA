@@ -3,7 +3,7 @@
 Spec: docs/spec_2026-12-25_project_hierarchy_boards.md
 """
 
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -733,9 +733,13 @@ def test_phb_m8g_the_notice_counts_tasks_left_behind(screen, world, monkeypatch)
             **fields))
         world.dbm.link_action_item_to_project_board(world.project["Run"], item_id)
         return item_id
-    week = add("Week", item_type="week", start_date="2026-12-21",
-               due_date="2026-12-27")
-    add("Planned", weekly_tactic_id=week, start_date="2026-12-22")
+    # Inside this year, so the task keeps the fixture's plan element.
+    monday = date(YEAR, 6, 15)
+    monday -= timedelta(days=monday.weekday())
+    week = add("Week", item_type="week", start_date=monday.isoformat(),
+               due_date=(monday + timedelta(days=6)).isoformat())
+    add("Planned", weekly_tactic_id=week,
+        start_date=(monday + timedelta(days=1)).isoformat())
 
     def wait(dialog):
         _pick(dialog.lineage.category_combo, "Diet")
