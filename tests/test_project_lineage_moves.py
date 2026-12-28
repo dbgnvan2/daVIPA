@@ -224,3 +224,26 @@ def test_phb_m8g_week_filed_tasks_stay(filed):
         w.dbm.update_action_item(item)
     places = _places(w)
     assert (places["same"], places["done"]) == ("Trip", "Fitness")
+
+
+def test_phb_m8g_week_filed_tasks_are_counted_in_any_year(filed):
+    """Re-dating a task into next year files it to next year's plan element of
+    the same Category. It stays too, so it belongs in the count."""
+    w = filed
+    for title, start in (("same", MONDAY), ("done", MONDAY + timedelta(weeks=52))):
+        task = w.dbm.get_action_item(w.item[title])
+        task.weekly_tactic_id = w.item["week"]
+        task.start_date = start.isoformat()
+        w.dbm.update_action_item(task)
+    next_year = w.dbm.get_action_item(w.item["done"]).annual_plan_element_id
+    assert next_year not in w.ape.values(), "filed to a new year's plan element"
+
+    board = w.dbm.get_project_board(w.project)
+    board.annual_plan_element_id = w.ape["Trip"]
+    assert w.dbm.update_project_board(board) == 2
+
+    # Moving to the very plan element a task is on leaves nothing behind.
+    board.annual_plan_element_id = w.ape["Fitness"]
+    w.dbm.update_project_board(board)
+    board.annual_plan_element_id = next_year
+    assert w.dbm.update_project_board(board) == 1
