@@ -821,8 +821,10 @@ class DBManagerProjectBoardsMixin:
                 ape.subsegment_name,
                 ape.category_name,
                 ape.key_field,
+                ve.category_id,
                 vc.color_hex AS category_color_hex
             FROM annual_plan_elements ape
+            LEFT JOIN vision_elements ve ON ve.id = ape.vision_element_id
             LEFT JOIN vision_categories vc
               ON LOWER(vc.name) = LOWER(ape.category_name)
              AND vc.subsegment_id = (
@@ -834,6 +836,26 @@ class DBManagerProjectBoardsMixin:
                 LIMIT 1
              )
             ORDER BY ape.year DESC, ape.segment_name COLLATE NOCASE, ape.subsegment_name COLLATE NOCASE, ape.category_name COLLATE NOCASE
+        """).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_category_catalog(self) -> List[Dict[str, Any]]:
+        """Every SubSegment with its Categories, for the project editor.
+
+        Purpose: Unlike the plan element catalog, this includes a Category
+                 with no plan element, and a SubSegment with no Category (its
+                 ``id`` and ``name`` are None), so neither goes missing.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.F
+        Tests:   tests/test_project_board_levels.py::test_phb_m8f_a_category_without_a_plan_is_refused
+        """
+        rows = self.db.conn.execute("""
+            SELECT c.id, c.name, ss.id AS subsegment_id,
+                   ss.name AS subsegment_name, s.name AS segment_name
+            FROM vision_subsegments ss
+            JOIN vision_segments s ON s.id = ss.segment_id
+            LEFT JOIN vision_categories c ON c.subsegment_id = ss.id
+            ORDER BY s.name COLLATE NOCASE, ss.name COLLATE NOCASE,
+                     c.name COLLATE NOCASE
         """).fetchall()
         return [dict(row) for row in rows]
 

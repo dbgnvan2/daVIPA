@@ -26,6 +26,7 @@ from .project_board_levels import (
     LEVEL_CATEGORIES, LEVEL_LABELS, LEVEL_PROJECTS, LEVEL_SUBSEGMENTS,
     ProjectBoardLevelBar)
 from .project_delete_dialog import confirm_delete_project
+from .project_lineage_picker import ProjectLineagePicker
 from .project_link_notice import (
     confirm_exclusive_relink,
     describe_outstanding_multi_links,
@@ -96,7 +97,7 @@ class ProjectBoardEditorDialog(StatusNoticeMixin, ctk.CTkToplevel):
         self.ape_label_to_id: dict[str, str] = {}
 
         self.title("Edit Project" if board else "New Project")
-        self.geometry("760x520")
+        self.geometry("760x610")
         self.transient(parent)
         self.grab_set()
         self.grid_columnconfigure(0, weight=1)
@@ -109,13 +110,13 @@ class ProjectBoardEditorDialog(StatusNoticeMixin, ctk.CTkToplevel):
         root = ctk.CTkFrame(self)
         root.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
         root.grid_columnconfigure(1, weight=1)
-        root.grid_rowconfigure(4, weight=1)
+        root.grid_rowconfigure(6, weight=1)
 
         ctk.CTkLabel(root, text="Title").grid(row=0, column=0, sticky="w", padx=8, pady=8)
         self.title_var = ctk.StringVar(value=self.board.title if self.board else "")
         ctk.CTkEntry(root, textvariable=self.title_var).grid(row=0, column=1, sticky="ew", padx=8, pady=8)
 
-        ctk.CTkLabel(root, text="Annual Plan Element (Required)").grid(row=1, column=0, sticky="w", padx=8, pady=8)
+        ctk.CTkLabel(root, text="Annual Plan Element (Required)").grid(row=3, column=0, sticky="w", padx=8, pady=8)
         ape_labels: list[str] = []
         selected_label = None
         default_projects_label = None
@@ -148,10 +149,13 @@ class ProjectBoardEditorDialog(StatusNoticeMixin, ctk.CTkToplevel):
             variable=self.ape_var,
             **combo_box_style(),
         )
-        self.ape_combo.grid(row=1, column=1, sticky="ew", padx=8, pady=8)
+        self.ape_combo.grid(row=3, column=1, sticky="ew", padx=8, pady=8)
+        self.lineage = ProjectLineagePicker(
+            root, 1, self.db_manager, self.ape_rows, self.ape_label_to_id,
+            self.ape_var, keep_year=self.board is not None)
 
         top_row = ctk.CTkFrame(root, fg_color="transparent")
-        top_row.grid(row=2, column=0, columnspan=2, sticky="ew", padx=0, pady=0)
+        top_row.grid(row=4, column=0, columnspan=2, sticky="ew", padx=0, pady=0)
         top_row.grid_columnconfigure(1, weight=1)
         top_row.grid_columnconfigure(3, weight=1)
 
@@ -199,20 +203,20 @@ class ProjectBoardEditorDialog(StatusNoticeMixin, ctk.CTkToplevel):
             **combo_box_style(),
         ).grid(row=0, column=3, sticky="w", padx=8, pady=8)
 
-        ctk.CTkLabel(root, text="Next Step").grid(row=3, column=0, sticky="w", padx=8, pady=8)
+        ctk.CTkLabel(root, text="Next Step").grid(row=5, column=0, sticky="w", padx=8, pady=8)
         self.next_step_var = ctk.StringVar(value=self.board.next_step or "" if self.board else "")
-        ctk.CTkEntry(root, textvariable=self.next_step_var).grid(row=3, column=1, sticky="ew", padx=8, pady=8)
+        ctk.CTkEntry(root, textvariable=self.next_step_var).grid(row=5, column=1, sticky="ew", padx=8, pady=8)
 
-        ctk.CTkLabel(root, text="Notes").grid(row=4, column=0, sticky="nw", padx=8, pady=8)
+        ctk.CTkLabel(root, text="Notes").grid(row=6, column=0, sticky="nw", padx=8, pady=8)
         self.notes_box = ctk.CTkTextbox(root, height=180)
-        self.notes_box.grid(row=4, column=1, sticky="nsew", padx=8, pady=8)
+        self.notes_box.grid(row=6, column=1, sticky="nsew", padx=8, pady=8)
         if self.board and self.board.notes:
             self.notes_box.insert("1.0", self.board.notes)
 
         actions = ctk.CTkFrame(root, fg_color="transparent")
-        actions.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8, pady=(8, 4))
+        actions.grid(row=7, column=0, columnspan=2, sticky="ew", padx=8, pady=(8, 4))
         # MOD-M1: under the actions, so a refusal leaves the form where it is.
-        self.create_status_line(root, row=7, column=0, columnspan=2,
+        self.create_status_line(root, row=8, column=0, columnspan=2,
                                 sticky="ew", padx=8, pady=(0, 6))
         ctk.CTkButton(actions, text="Cancel", width=90, command=self.cancel, **button_style("secondary")).pack(
             side="right", padx=4
@@ -256,7 +260,8 @@ class ProjectBoardEditorDialog(StatusNoticeMixin, ctk.CTkToplevel):
 
         if not ape_id:
             self.set_status(
-                "Select a valid Annual Plan Element before saving.", "error")
+                self.lineage.missing_reason()
+                or "Select a valid Annual Plan Element before saving.", "error")
             return
 
         # SVU-M3: the combobox is free-text (`combo_box_style()` sets
@@ -1783,9 +1788,17 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
         self.db_manager.create_project_board(board)
         self.selected_board_id = board.id
         self.refresh()
+        self._report_if_hidden(board, "Added")
+
+    def _report_if_hidden(self, board: ProjectBoard, verb: str):
+        """Say so when a project just saved is not among the cards shown.
+
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.H
+        Tests:   tests/test_project_board_levels.py::test_phb_m8h_a_project_moved_out_of_view
+        """
         if not self.on_group_level and board.id not in {
                 r["id"] for r in self.board_rows}:
-            self.set_status(f"Added '{board.title}'. The current filters, "
+            self.set_status(f"{verb} '{board.title}'. The current filters, "
                             "search or status boxes hide it.", "info")
 
     def edit_project(self, board_id: str):
@@ -1798,7 +1811,9 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
             return
         self.db_manager.update_project_board(dialog.result)
         self.selected_board_id = board_id
+        self.set_status("")
         self.refresh()
+        self._report_if_hidden(dialog.result, "Saved")
 
     def delete_project(self, board_id: str):
         if confirm_delete_project(self, self.db_manager, board_id):
