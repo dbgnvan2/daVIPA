@@ -116,3 +116,83 @@ def test_phb_m8b_a_failure_changes_nothing(world, monkeypatch):
     with pytest.raises(RuntimeError):
         _move(w, "Fitness", w.sub["Work"])
     assert _dump(w.conn) == before
+
+
+# ------------------------------------------------------------- M8.G: projects
+
+@pytest.fixture
+def filed(world):
+    """A project in Fitness, and an Annual Plan Element in another Segment."""
+    w = world
+    w.vps.add_subsegment(w.other_segment, "Away")
+    w.ape["Trip"] = w.dbm.get_default_ape_for_category(
+        w.vps.add_category(w.other_segment, "Away", "Trip"))
+    w.project = w.dbm.create_project_board(ProjectBoard(
+        title="Run", annual_plan_element_id=w.ape["Fitness"]))
+    w.item = {}
+
+    def add(title, ape, linked=True, **fields):
+        w.item[title] = w.dbm.create_action_item(ActionItem(
+            who="me", title=title, annual_plan_element_id=ape, **fields))
+        if linked:
+            w.dbm.link_action_item_to_project_board(w.project, w.item[title])
+    add("same", w.ape["Fitness"])
+    add("done", w.ape["Fitness"], status="completed")
+    add("elsewhere", w.ape["Admin"])
+    add("nowhere", None)
+    add("not linked", w.ape["Fitness"], linked=False)
+    add("week", w.ape["Fitness"], item_type="week",
+        start_date="2026-12-21", due_date="2026-12-27")
+    return w
+
+
+def _places(w):
+    names = {v: k for k, v in w.ape.items()}
+    items = {t: w.dbm.get_action_item(i) for t, i in w.item.items()}
+    return {t: names.get(i.annual_plan_element_id) for t, i in items.items()}
+
+
+def test_phb_m8g_tasks_follow_their_project(filed):
+    w = filed
+    segment_ids = {s["name"]: s["settings_segment_id"]
+                   for s in w.vps.get_vision_segments_admin()}
+    before = w.dbm.get_action_item(w.item["same"])
+    assert before.segment_description_id == segment_ids[w.segment]
+
+    board = w.dbm.get_project_board(w.project)
+    board.annual_plan_element_id = w.ape["Trip"]
+    w.dbm.update_project_board(board)
+
+    assert _places(w) == {
+        "same": "Trip", "done": "Trip", "elsewhere": "Admin", "nowhere": None,
+        "not linked": "Fitness", "week": "Fitness"}
+    assert w.dbm.get_action_item(
+        w.item["same"]).segment_description_id == segment_ids[w.other_segment]
+    assert w.dbm.get_action_item(
+        w.item["elsewhere"]).segment_description_id == segment_ids[w.segment]
+
+
+def test_phb_m8g_other_edits_leave_tasks_alone(filed):
+    w = filed
+    before = _dump(w.conn)["action_items"]
+    board = w.dbm.get_project_board(w.project)
+    board.title = "Jog"
+    w.dbm.update_project_board(board)
+    assert w.dbm.get_project_board(w.project).title == "Jog"
+    assert _dump(w.conn)["action_items"] == before
+
+
+def test_phb_m8g_all_or_nothing(filed, monkeypatch):
+    w = filed
+    before = _dump(w.conn)
+    real = w.dbm._move_project_tasks
+
+    def fail_after_writing(*args):
+        real(*args)
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(w.dbm, "_move_project_tasks", fail_after_writing)
+    board = w.dbm.get_project_board(w.project)
+    board.annual_plan_element_id = w.ape["Trip"]
+    with pytest.raises(RuntimeError):
+        w.dbm.update_project_board(board)
+    assert _dump(w.conn) == before
