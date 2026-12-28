@@ -18,10 +18,12 @@ from src.getmoredone.screens import (
     settings_vsp_segments,
     vps_planning,
 )
+from src.getmoredone.app_settings import AppSettings
 from src.getmoredone.screens.item_editor_confirm_dialogs import (
     DeleteChildrenWarningDialog,
     DeleteConfirmDialog,
 )
+from src.getmoredone.screens.plan_settings_dialog import PlanSettingsDialog
 
 LONG_TITLE = "Prepare the quarterly summary and send it to the review list " * 4
 
@@ -78,6 +80,7 @@ DIALOGS = {
         annual_vision_segments, "edit_annual_item",
         {"vision_element_id": "v"},
         vps_manager=MagicMock(), set_status=MagicMock()),
+    "day settings": lambda root: PlanSettingsDialog(root, AppSettings()),
 }
 
 
