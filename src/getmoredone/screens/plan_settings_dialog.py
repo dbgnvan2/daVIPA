@@ -55,7 +55,7 @@ class PlanSettingsDialog(ctk.CTkToplevel):
         self.db_manager = db_manager
 
         self.title("Day Settings")
-        self.geometry("460x440")
+        self.minsize(460, 1)
 
         self._build()
 
