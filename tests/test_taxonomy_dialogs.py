@@ -130,8 +130,8 @@ def test_phb_m5e_dialog_edits_every_field(screen, vps, segment):
         row["id"], "Wellbeing", "what", "#123456", "why")
 
 
-def test_phb_m5e_the_parent_is_chosen_only_when_adding(screen, vps, segment):
-    """An edit does not move a group, so its dialog must not offer to."""
+def test_phb_m5e_which_parents_can_be_chosen(screen, vps, segment):
+    """An edit can move a Category within its Segment (M8.C), nothing else."""
     vps.add_subsegment(segment, "Health")
     vps.add_category(segment, "Health", "Fitness")
 
@@ -146,7 +146,32 @@ def test_phb_m5e_the_parent_is_chosen_only_when_adding(screen, vps, segment):
     assert states(screen.edit_subsegment, None) == ["readonly"]
     assert states(screen.edit_subsegment, sub) == ["disabled"]
     assert states(screen.edit_category, None) == ["readonly", "readonly"]
-    assert states(screen.edit_category, cat) == ["disabled", "disabled"]
+    assert states(screen.edit_category, cat) == ["disabled", "readonly"]
+
+
+def test_phb_m8c_the_editor_moves_a_category(screen, vps, segment):
+    other = next(s["name"] for s in vps.get_vision_segments_admin()
+                 if s["name"] != segment)
+    vps.add_subsegment(segment, "Health")
+    work = vps.add_subsegment(segment, "Work")
+    vps.add_subsegment(other, "Away")
+    category = vps.add_category(segment, "Health", "Fitness")
+    vps.add_category(segment, "Work", "Admin")
+
+    screen.edit_category(vps.get_vision_categories(segment, "Health")[0])
+    dialog = _dialog(screen)
+    _segment_box, subsegments = _all(dialog, ctk.CTkComboBox)
+    assert subsegments.get() == "Health"
+    assert subsegments.cget("values") == ["Health", "Work"]
+    subsegments._dropdown_callback("Work")
+
+    _save(dialog, "admin")
+    assert any("already exists in Work" in text for text in _texts(dialog))
+    _save(dialog, "Exercise")
+
+    assert _dialog(screen) is None
+    moved = next(g for g in vps.get_category_groups() if g["id"] == category)
+    assert (moved["name"], moved["subsegment_id"]) == ("Exercise", work)
 
 
 def test_phb_m3e_vision_planning_same_rule(screen, vps, segment, asked):

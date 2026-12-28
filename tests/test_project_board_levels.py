@@ -573,3 +573,30 @@ def test_phb_m6b_a_hidden_new_project_is_reported(screen, world, monkeypatch):
     _pick(screen.level_bar.subsegment_filter, "Work")
     screen.add_project()
     assert "Elsewhere" in screen.status_label.cget("text")
+
+
+# ------------------------------------------- M8: changing where things belong
+
+def _save_dialog(screen):
+    """Press Save in the open dialog."""
+    _button(_all(screen, ctk.CTkToplevel)[-1], "Save").invoke()
+
+
+def test_phb_m8h_a_category_moved_out_of_view(screen, world):
+    """It vanishes from a filtered board, so the notice line says why."""
+    _level(screen, "Categories")
+    _pick(screen.level_bar.subsegment_filter, "Health")
+    screen.edit_group(world.cat["Diet"])
+    _save_dialog(screen)
+    assert "Diet" in _shown(screen)
+    assert screen.status_label.cget("text") == ""
+
+    screen.edit_group(world.cat["Diet"])
+    subsegments = _all(_all(screen, ctk.CTkToplevel)[-1], ctk.CTkComboBox)[1]
+    _pick(subsegments, "Work")
+    _save_dialog(screen)
+    assert _shown(screen) == ["Fitness"]
+    assert "filter or search hides it" in screen.status_label.cget("text")
+
+    _pick(screen.level_bar.subsegment_filter, "Work")
+    assert set(_shown(screen)) == {"Admin", "Diet"}
