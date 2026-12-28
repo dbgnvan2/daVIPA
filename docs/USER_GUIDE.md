@@ -1272,12 +1272,11 @@ Future Date Options:
 - Why: Turn long-term vision into concrete actions.
 
 Common controls:
-- **Trash can on a row** — What: Lists what will be deleted with the record and asks first. If the delete is refused, nothing is changed and the status line says so. A TL Vision must have its Annual Visions deleted first. Why: No delete fails without a reason.
 - **Expand All / Collapse** — What: Opens or collapses all nodes. Why: Fast navigation.
 - **Segment filter** — What: Filter by VSP segment. Why: Focus on a life area.
 - **Add buttons** — What: Create new TL Vision, Annual Vision, Annual Plan, Quarter Initiative, Month Tactic, Week Action. Why: Build the planning tree.
 - **Edit** — What: Modify a plan node. Why: Keep planning current.
-- **Delete** — What: Remove a node (with safety checks). Why: Clean up or reorganize.
+- **Delete** — What: The trash can on a row removes the record. It lists what will be deleted with the record and asks first. If the delete is refused, nothing is changed and the status line says so. A TL Vision must have its Annual Visions deleted first. Why: No delete fails without a reason.
 
 ---
 
