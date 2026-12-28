@@ -56,20 +56,62 @@ class DBManagerProjectBoardsMixin:
         return self._row_to_project_board(row)
 
     def update_project_board(self, board: ProjectBoard):
-        """Persist project board changes."""
+        """Persist project board changes, taking its tasks along if it moved.
+
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.G
+        Tests:   tests/test_project_lineage_moves.py::test_phb_m8g_tasks_follow_their_project
+        """
         board.updated_at = datetime.now().isoformat()
+        with self.transaction() as conn:
+            stored = conn.execute(
+                "SELECT annual_plan_element_id FROM project_boards WHERE id = ?",
+                (board.id,)).fetchone()
+            conn.execute("""
+                UPDATE project_boards SET
+                    title = ?, annual_plan_element_id = ?, start_date = ?, end_date = ?,
+                    importance = ?, next_step = ?,
+                    notes = ?, display_order = ?, status = ?, completed_at = ?, updated_at = ?
+                WHERE id = ?
+            """, (
+                board.title, board.annual_plan_element_id, board.start_date, board.end_date,
+                board.importance, board.next_step,
+                board.notes, board.display_order, board.status, board.completed_at, board.updated_at, board.id
+            ))
+            if stored and stored["annual_plan_element_id"] != board.annual_plan_element_id:
+                self._move_project_tasks(
+                    board.id, stored["annual_plan_element_id"],
+                    board.annual_plan_element_id)
+
+    def _move_project_tasks(self, board_id: str, old_ape: Optional[str],
+                            new_ape: Optional[str]) -> None:
+        """Give a moved project's tasks its new plan element.
+
+        Purpose: Only tasks that had the project's old one. A task filed
+                 elsewhere in the plan, or nowhere, was put there separately,
+                 and a Weekly Tactic is part of the plan, not of the project.
+                 A stored Segment that matched the old plan element follows.
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.G
+        Tests:   tests/test_project_lineage_moves.py::test_phb_m8g_tasks_follow_their_project
+                 tests/test_project_lineage_moves.py::test_phb_m8g_all_or_nothing
+        """
+        if not old_ape or not new_ape:
+            return
         self.db.conn.execute("""
-            UPDATE project_boards SET
-                title = ?, annual_plan_element_id = ?, start_date = ?, end_date = ?,
-                importance = ?, next_step = ?,
-                notes = ?, display_order = ?, status = ?, completed_at = ?, updated_at = ?
-            WHERE id = ?
-        """, (
-            board.title, board.annual_plan_element_id, board.start_date, board.end_date,
-            board.importance, board.next_step,
-            board.notes, board.display_order, board.status, board.completed_at, board.updated_at, board.id
-        ))
-        self.db.conn.commit()
+            UPDATE action_items
+               SET annual_plan_element_id = :new_ape,
+                   segment_description_id = CASE
+                       WHEN segment_description_id = :old_segment
+                       THEN COALESCE(:new_segment, segment_description_id)
+                       ELSE segment_description_id END,
+                   updated_at = :now
+             WHERE annual_plan_element_id = :old_ape
+               AND COALESCE(item_type, '') != 'week'
+               AND id IN (SELECT item_id FROM project_board_items
+                           WHERE project_board_id = :board)
+        """, {"new_ape": new_ape, "old_ape": old_ape, "board": board_id,
+              "old_segment": self._segment_from_annual_plan(old_ape),
+              "new_segment": self._segment_from_annual_plan(new_ape),
+              "now": datetime.now().isoformat()})
 
     def get_project_delete_plan(self, board_id: str) -> Optional[Dict[str, Any]]:
         """What deleting a project would affect, or None if it is gone.
