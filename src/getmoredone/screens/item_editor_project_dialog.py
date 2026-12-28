@@ -221,9 +221,15 @@ class SetProjectDialog(StatusNoticeMixin, ctk.CTkToplevel):
         self._finish(None)
 
     def _finish(self, board_id: Optional[str]):
+        """Close, then report the choice.
+
+        Closed first because the editor may ask a Yes/No question about it,
+        and that question opened behind this window.
+        Tests: tests/test_item_editor_project_link.py::test_the_picker_is_closed_before_the_editor_asks
+        """
+        self.destroy()
         if self.on_select:
             self.on_select(board_id)
-        self.destroy()
 
     def create_new_project(self):
         """Create a Project inline and select it (PL5).

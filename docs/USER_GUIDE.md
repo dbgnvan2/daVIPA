@@ -1412,7 +1412,7 @@ Buttons (paired below):
   week's items as its children. Why: Navigate the hierarchy.
 - **Set Wk Tactic** — What: Files the item under a Weekly Tactic. Why: Tie daily work to the week's plan.
 - **Set Project** — What: Files the item under a Project Board — and can create a new Project on
-  the spot with **+ New Project**. Why: Create a task and the project it belongs to without
+  the spot with **+ New Project**. If the choice would replace the item's current project or Annual Plan Element, the picker closes and a Yes/No question asks first. Why: Create a task and the project it belongs to without
   leaving the editor. **Clear Project** unfiles it. Not available on a Weekly Tactic record.
 - **Complete** — What: Marks the item completed. On a Weekly Tactic with items
   still open it asks first, naming how many; completing the tactic does not
