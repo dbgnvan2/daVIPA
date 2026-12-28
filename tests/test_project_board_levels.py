@@ -600,3 +600,127 @@ def test_phb_m8h_a_category_moved_out_of_view(screen, world):
 
     _pick(screen.level_bar.subsegment_filter, "Work")
     assert set(_shown(screen)) == {"Admin", "Diet"}
+
+
+def _editor(screen, world, title=None, **kwargs):
+    board = title and world.dbm.get_project_board(world.project[title])
+    return project_boards.ProjectBoardEditorDialog(
+        screen, world.dbm, board or None, **kwargs)
+
+
+def _lineage(dialog):
+    """What the SubSegment, Category and plan element dropdowns say."""
+    return (dialog.lineage.subsegment_combo.get(),
+            dialog.lineage.category_combo.get(),
+            dialog.ape_label_to_id.get(dialog.ape_combo.get()))
+
+
+def test_phb_m8d_categories_follow_the_subsegment(screen, world):
+    w = world
+    dialog = _editor(screen, w, "Filing")
+    picker = dialog.lineage
+    health, work = f"{w.segment} / Health", f"{w.segment} / Work"
+    assert picker.subsegment_combo.cget("values") == [health, work]
+    assert _lineage(dialog) == (work, "Admin", w.ape["Admin"])
+    assert picker.category_combo.cget("values") == ["Admin"]
+
+    # Several Categories: the user has to say which.
+    _pick(picker.subsegment_combo, health)
+    assert picker.category_combo.cget("values") == ["Diet", "Fitness"]
+    assert _lineage(dialog) == (health, "", None)
+    dialog.save()
+    assert dialog.result is None
+    assert dialog.status_label.cget("text") == "Choose a Category before saving."
+    _pick(picker.category_combo, "Diet")
+    assert _lineage(dialog) == (health, "Diet", w.ape["Diet"])
+
+    # The Category alone, then a SubSegment with only one.
+    _pick(picker.category_combo, "Fitness")
+    assert _lineage(dialog) == (health, "Fitness", w.ape["Fitness"])
+    _pick(picker.subsegment_combo, work)
+    assert _lineage(dialog) == (work, "Admin", w.ape["Admin"])
+    dialog.save()
+    assert dialog.result.annual_plan_element_id == w.ape["Admin"]
+
+
+def _plan_for(world, category, year):
+    element = world.vps.db.conn.execute(
+        "SELECT id FROM vision_elements WHERE category_id = ?",
+        (world.cat[category],)).fetchone()["id"]
+    return world.vps.create_annual_records_from_vision_element(
+        year, element, ensure_project_board=False)["annual_plan_element_id"]
+
+
+def test_phb_m8e_the_three_dropdowns_agree(screen, world):
+    w = world
+    health, work = f"{w.segment} / Health", f"{w.segment} / Work"
+    admin_next = _plan_for(w, "Admin", YEAR + 1)
+    fitness_next = _plan_for(w, "Fitness", YEAR + 1)
+    dialog = _editor(screen, w, "Run")
+    labels = {v: k for k, v in dialog.ape_label_to_id.items()}
+    picker = dialog.lineage
+
+    # This year's project stays in this year, though a later plan exists.
+    _pick(picker.subsegment_combo, work)
+    assert _lineage(dialog) == (work, "Admin", w.ape["Admin"])
+
+    # Picking a plan element moves the dropdowns and the year.
+    _pick(dialog.ape_combo, labels[fitness_next])
+    assert _lineage(dialog) == (health, "Fitness", fitness_next)
+    # Diet has no plan next year, so this year's; Admin has, so next year's.
+    _pick(picker.category_combo, "Diet")
+    assert _lineage(dialog) == (health, "Diet", w.ape["Diet"])
+    _pick(picker.subsegment_combo, work)
+    assert _lineage(dialog) == (work, "Admin", admin_next)
+
+    # Typing nonsense is still refused with the message it always had.
+    dialog.ape_combo.set("nonsense")
+    dialog.save()
+    assert dialog.result is None
+    assert "valid Annual Plan Element" in dialog.status_label.cget("text")
+
+
+def test_phb_m8e_a_new_project_uses_this_year(screen, world):
+    later = _plan_for(world, "Admin", YEAR + 1)
+    dialog = _editor(screen, world, default_ape_id=later)
+    assert _lineage(dialog)[2] == later
+    _pick(dialog.lineage.category_combo, "Admin")
+    assert _lineage(dialog)[2] == world.ape["Admin"]
+
+
+def test_phb_m8f_a_category_without_a_plan_is_refused(screen, world):
+    world.vps.add_category(world.segment, "Work", "NoPlan", create_plan=False)
+    world.vps.add_subsegment(world.segment, "Empty")
+    dialog = _editor(screen, world, "Filing")
+    picker = dialog.lineage
+    _pick(picker.category_combo, "NoPlan")
+    assert _lineage(dialog)[1:] == ("NoPlan", None)
+    dialog.save()
+    assert dialog.result is None
+    assert "NoPlan has no plan element" in dialog.status_label.cget("text")
+
+    _pick(picker.subsegment_combo, f"{world.segment} / Empty")
+    assert picker.category_combo.cget("values") == []
+    dialog.save()
+    assert dialog.result is None
+
+
+def test_phb_m8h_a_project_moved_out_of_view(screen, world, monkeypatch):
+    def choose(category):
+        def wait(dialog):
+            _pick(dialog.lineage.category_combo, category)
+            dialog.save()
+        monkeypatch.setattr(screen, "wait_window", wait)
+
+    _level(screen, "Projects")
+    _pick(screen.level_bar.subsegment_filter, "Health")
+    _pick(screen.level_bar.category_filter, "Fitness")
+    choose("Fitness")
+    screen.edit_project(world.project["Run"])
+    assert screen.status_label.cget("text") == ""
+    choose("Diet")
+    screen.edit_project(world.project["Run"])
+    assert "Run" not in _shown(screen)
+    assert "Saved 'Run'. The current filters" in screen.status_label.cget("text")
+    _pick(screen.level_bar.category_filter, "Diet")
+    assert "Run" in _shown(screen)
