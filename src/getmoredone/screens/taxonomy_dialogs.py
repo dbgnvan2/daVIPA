@@ -163,7 +163,9 @@ def open_category_dialog(owner, vps_manager, row: Optional[dict],
              passes ``create_plan`` so the new Category can take projects at
              once, and the names of the SubSegment it is filtered to.
     Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M3.F
+             docs/spec_2026-12-25_project_hierarchy_boards.md#M8.C
     Tests:   tests/test_taxonomy_dialogs.py::test_phb_m3f_dialog_creates_the_plan_only_when_asked
+             tests/test_taxonomy_dialogs.py::test_phb_m8c_the_editor_moves_a_category
     """
     segments = vps_manager.get_vision_segments_admin()
     if not segments:
@@ -177,17 +179,17 @@ def open_category_dialog(owner, vps_manager, row: Optional[dict],
     f = ctk.CTkFrame(d)
     f.pack(fill="both", expand=True, padx=12, pady=12)
     f.grid_columnconfigure(1, weight=1)
-    # An edit does not move the group, so its parent can be read, not changed.
-    parent_state = "disabled" if row else "readonly"
+    # A Category moves between the SubSegments of its Segment, not out of it.
+    segment_state = "disabled" if row else "readonly"
     seg_var = ctk.StringVar(value=(row or {}).get("segment_name", segment_name or segments[0]["name"]))
     sub_var = ctk.StringVar(value=(row or {}).get("subsegment_name", subsegment_name or ""))
     name = ctk.StringVar(value=(row or {}).get("name", ""))
     desc = ctk.StringVar(value=(row or {}).get("description", ""))
     ctk.CTkLabel(f, text="Segment:").grid(row=0, column=0, sticky="w", padx=8, pady=6)
-    seg_combo = ctk.CTkComboBox(f, values=[s["name"] for s in segments], variable=seg_var, state=parent_state)
+    seg_combo = ctk.CTkComboBox(f, values=[s["name"] for s in segments], variable=seg_var, state=segment_state)
     seg_combo.grid(row=0, column=1, sticky="ew", padx=8, pady=6)
     ctk.CTkLabel(f, text="SubSegment:").grid(row=1, column=0, sticky="w", padx=8, pady=6)
-    sub_combo = ctk.CTkComboBox(f, values=[""], variable=sub_var, state=parent_state)
+    sub_combo = ctk.CTkComboBox(f, values=[""], variable=sub_var, state="readonly")
     sub_combo.grid(row=1, column=1, sticky="ew", padx=8, pady=6)
     ctk.CTkLabel(f, text="Name:").grid(row=2, column=0, sticky="w", padx=8, pady=6)
     ctk.CTkEntry(f, textvariable=name).grid(row=2, column=1, sticky="ew", padx=8, pady=6)
@@ -208,9 +210,13 @@ def open_category_dialog(owner, vps_manager, row: Optional[dict],
     act.grid(row=7, column=0, columnspan=2, sticky="e", padx=8, pady=8)
     ctk.CTkButton(act, text="Cancel", command=d.destroy, width=84, **button_style("secondary")).pack(side="right", padx=4)
 
+    sub_ids = {}
+
     def load_subs(*_args):
-        subs = vps_manager.get_vision_subsegments(seg_var.get())
-        names = [s["name"] for s in subs] or [""]
+        sub_ids.clear()
+        sub_ids.update((s["name"], s["id"]) for s in
+                       vps_manager.get_vision_subsegments(seg_var.get()))
+        names = list(sub_ids) or [""]
         sub_combo.configure(values=names)
         if sub_var.get() not in names:
             sub_var.set(names[0])
@@ -222,7 +228,8 @@ def open_category_dialog(owner, vps_manager, row: Optional[dict],
         try:
             if row:
                 vps_manager.update_vision_category(
-                    row["id"], name.get(), color.get(), desc.get(), vision_box.get("1.0", "end-1c")
+                    row["id"], name.get(), color.get(), desc.get(), vision_box.get("1.0", "end-1c"),
+                    subsegment_id=sub_ids.get(sub_var.get()),
                 )
             else:
                 vps_manager.add_category(

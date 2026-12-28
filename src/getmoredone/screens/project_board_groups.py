@@ -267,8 +267,21 @@ class GroupBoardMixin:
             open_subsegment_dialog(self, self.app.vps_manager, group,
                                    on_saved=self.refresh)
         else:
-            open_category_dialog(self, self.app.vps_manager, group,
-                                 on_saved=self.refresh, create_plan=True)
+            open_category_dialog(
+                self, self.app.vps_manager, group, create_plan=True,
+                on_saved=lambda: self._after_category_edit(group))
+
+    def _after_category_edit(self, group: dict):
+        """Redraw, and say so if the Category moved out of what is shown.
+
+        Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.H
+        Tests:   tests/test_project_board_levels.py::test_phb_m8h_a_category_moved_out_of_view
+        """
+        self.set_status("")
+        self.refresh()
+        if group["id"] not in {g["id"] for g in self.group_rows}:
+            self.set_status("Category saved. The current filter or search "
+                            "hides it.", "info")
 
     def delete_group(self, group_id: str):
         if confirm_delete_group(self, self.app.vps_manager,
