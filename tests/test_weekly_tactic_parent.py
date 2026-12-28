@@ -572,6 +572,15 @@ class _FakeWidget:
     def geometry(self, *args):
         pass
 
+    def minsize(self, *args):
+        pass
+
+    def winfo_width(self):
+        return 400
+
+    def winfo_height(self):
+        return 150
+
     def transient(self, *args):
         pass
 
