@@ -7,6 +7,8 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-28
+
 ### Added
 
 - **Deleting a project asks about its action items.** Delete them with the
@@ -29,8 +31,8 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   planning hub take the time blocks as well.
 - **Removing an Annual Plan Element from a quarter or month did not say it
   deletes action items.** The prompt now gives the number.
-- **A refused delete in the planning hub showed nothing.** It now says why on
-  the status line. A TL Vision that still has Annual Visions is refused before
+- **A refused delete in the planning hub showed nothing.** The status
+  line now says it failed. A TL Vision that still has Annual Visions is refused before
   the confirmation, which used to list records it would not delete.
 
 ## [0.3.11] - 2026-12-26
@@ -2079,7 +2081,8 @@ published release.
 - No auto-update. New versions are downloaded manually.
 - No bundled music. Point Settings at a folder of your own.
 
-[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.11...HEAD
+[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.12...HEAD
+[0.3.12]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.8...v0.3.9
