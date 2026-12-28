@@ -1032,3 +1032,29 @@ def test_c2_1_filing_an_unfiled_item_is_still_never_interrupted(tmp_path, monkey
         assert manager.get_project_board_ids_for_item(item.id) == [board.id]
     finally:
         vps.close()
+
+
+def test_the_picker_is_closed_before_the_editor_asks(tmp_path):
+    """The editor's Yes/No question opened behind the picker, which still held
+    the grab, so the app looked hung (reported 2026-12-28)."""
+    import customtkinter as ctk
+
+    vps = make_vps(tmp_path)
+    root = ctk.CTk()
+    root.withdraw()
+    try:
+        board = _seed_board(vps.db_manager, "Target", seed_ape(vps))
+        seen = []
+
+        def picked(board_id):
+            seen.append((board_id, bool(dialog.winfo_exists()),
+                         root.grab_current()))
+        dialog = SetProjectDialog(root, vps.db_manager, on_select=picked)
+        dialog.select_project(board.id)
+        dialog = SetProjectDialog(root, vps.db_manager, on_select=picked)
+        dialog.clear_project()
+
+        assert seen == [(board.id, False, None), (None, False, None)]
+    finally:
+        root.destroy()
+        vps.close()
