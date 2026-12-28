@@ -1422,7 +1422,7 @@ Buttons (paired below):
   read-only in this respect: its rows have no Complete control, so there is
   nothing to ask about there.) Why: Track progress without silently closing a
   week that is not finished.
-- **Delete** — What: Deletes the item and its time blocks on the Plan. Refused if the item has child items,
+- **Delete** — What: Asks first, showing the whole title, then deletes the item and its time blocks on the Plan. Refused if the item has child items,
   naming how many — including, for a Weekly Tactic, the items filed under it.
   Why: Remove obsolete tasks without losing the work underneath them.
   (Deleting a Weekly Tactic from the VSP screen's weekly list is a different

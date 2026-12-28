@@ -168,7 +168,7 @@ Newest first. Format:
 
 **Issue** → The Delete confirmation was fixed at 400x150. Its contents need 163 px of
 height with a one-line title and 223 with a long one, so Cancel and Delete were cut off.
-Five more dialogs or cases were short: Cannot Delete (152 in 150), Rename Group/Category
+Four more dialogs were short: Cannot Delete (152 in 150), Rename Group/Category
 (264 in 250), the Life Segment picker from four segments up (486 in 300 with seven), and
 the segment delete warning (582 in 500 with ten kinds of record).
 **Root cause** → P46. The height was typed by hand and never compared with the contents.
