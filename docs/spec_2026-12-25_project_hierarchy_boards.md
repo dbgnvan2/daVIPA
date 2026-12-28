@@ -207,6 +207,29 @@ a new starter for the now empty Category.
 | M7.E | A failure changes nothing and is shown on the notice line | `test_phb_m7e_all_or_nothing`, `test_phb_m7e_failure_is_reported` |
 | M7.F | Deleting an action item, here or in the item editor, removes its time blocks | `test_phb_m7f_item_with_time_blocks` |
 
+## M8: changing where a Category or project belongs (added 2026-12-28)
+
+A Category's editor can change its SubSegment, and the project editor has
+SubSegment and Category dropdowns above the Annual Plan Element list, which
+stays. The user chose: a Category moves only within its Segment, because
+initiatives, tactics and tasks store their Segment; and tasks follow their
+project.
+
+| ID | Criterion | Test |
+|---|---|---|
+| M8.A | Moving a Category keeps its projects, tasks and plan elements, and updates their SubSegment everywhere | `test_phb_m8a_move_keeps_everything_attached` |
+| M8.B | A move is refused if that SubSegment already has a Category of that name, or is in another Segment; a failure changes nothing | `test_phb_m8b_a_taken_name_is_refused`, `test_phb_m8b_another_segment_is_refused`, `test_phb_m8b_a_failure_changes_nothing` |
+| M8.C | The Category editor saves the move together with its other fields; Segment stays read-only | `test_phb_m8c_the_editor_moves_a_category`, `test_phb_m5e_which_parents_can_be_chosen` |
+| M8.D | The project editor's Category list shows only the chosen SubSegment's Categories; a lone one is selected, otherwise the user chooses | `test_phb_m8d_categories_follow_the_subsegment` |
+| M8.E | The two dropdowns and the plan element list always agree. A project keeps its plan year if the new Category has it, else this year's plan element, else the latest | `test_phb_m8e_the_three_dropdowns_agree`, `test_phb_m8e_a_new_project_uses_this_year` |
+| M8.F | A Category with no plan element is listed, but saving is refused with the reason | `test_phb_m8f_a_category_without_a_plan_is_refused` |
+| M8.G | Tasks that had the project's old plan element move with it; other tasks, Weekly Tactics and tasks filed under one do not, and the last are counted on the notice line | `test_phb_m8g_tasks_follow_their_project`, `test_phb_m8g_other_edits_leave_tasks_alone`, `test_phb_m8g_all_or_nothing`, `test_phb_m8g_week_filed_tasks_stay`, `test_phb_m8g_the_notice_counts_tasks_left_behind` |
+| M8.H | If a filter hides the moved card, the notice line says so | `test_phb_m8h_a_category_moved_out_of_view`, `test_phb_m8h_a_project_moved_out_of_view` |
+
+A task filed under a Weekly Tactic stays in that tactic's Category, and the
+notice line gives the count. Every save re-files such a task from its tactic, so
+a move would be undone. Weekly Tactics keep the titles they were made with.
+
 ## Adjacent issues found, not fixed
 
 - `action_items.annual_plan_element_id` has no foreign key. M3 protects these

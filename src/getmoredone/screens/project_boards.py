@@ -1790,16 +1790,22 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
         self.refresh()
         self._report_if_hidden(board, "Added")
 
-    def _report_if_hidden(self, board: ProjectBoard, verb: str):
-        """Say so when a project just saved is not among the cards shown.
+    def _report_if_hidden(self, board: ProjectBoard, verb: str, stayed: int = 0):
+        """Say so when a saved project is not among the cards shown, or when
+        some of its tasks did not move with it.
 
         Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.H
         Tests:   tests/test_project_board_levels.py::test_phb_m8h_a_project_moved_out_of_view
+                 tests/test_project_board_levels.py::test_phb_m8g_the_notice_counts_tasks_left_behind
         """
+        notes = []
         if not self.on_group_level and board.id not in {
                 r["id"] for r in self.board_rows}:
-            self.set_status(f"{verb} '{board.title}'. The current filters, "
-                            "search or status boxes hide it.", "info")
+            notes.append("The current filters, search or status boxes hide it.")
+        if stayed:
+            notes.append(f"Action items kept in their Weekly Tactic's Category: {stayed}.")
+        if notes:
+            self.set_status(f"{verb} '{board.title}'. {' '.join(notes)}", "info")
 
     def edit_project(self, board_id: str):
         board = self.db_manager.get_project_board(board_id)
@@ -1809,11 +1815,11 @@ class ProjectBoardsScreen(GroupBoardMixin, StatusNoticeMixin, ctk.CTkFrame):
         self.wait_window(dialog)
         if dialog.result in (None, "__cancel__"):
             return
-        self.db_manager.update_project_board(dialog.result)
+        stayed = self.db_manager.update_project_board(dialog.result)
         self.selected_board_id = board_id
         self.set_status("")
         self.refresh()
-        self._report_if_hidden(dialog.result, "Saved")
+        self._report_if_hidden(dialog.result, "Saved", stayed)
 
     def delete_project(self, board_id: str):
         if confirm_delete_project(self, self.db_manager, board_id):

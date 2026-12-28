@@ -1374,7 +1374,8 @@ the eight adjacent issues, now `GCH-A1` to `GCH-A8` in `BACKLOG.md`.
 The Project Board's SubSegment and Category levels (`PHB`), built 2026-12-25 to
 2026-12-26: one board with three levels, filters, group cards with their right
 panel, and the rules for when a group may be deleted and when a starter project
-is made.
+is made. M8, 2026-12-28: changing a Category's SubSegment and a project's
+Category.
 
 ## Maintenance
 

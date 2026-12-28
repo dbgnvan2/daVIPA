@@ -55,9 +55,10 @@ class DBManagerProjectBoardsMixin:
             return None
         return self._row_to_project_board(row)
 
-    def update_project_board(self, board: ProjectBoard):
+    def update_project_board(self, board: ProjectBoard) -> int:
         """Persist project board changes, taking its tasks along if it moved.
 
+        Returns: How many tasks did not follow; see ``_move_project_tasks``.
         Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.G
         Tests:   tests/test_project_lineage_moves.py::test_phb_m8g_tasks_follow_their_project
         """
@@ -78,12 +79,13 @@ class DBManagerProjectBoardsMixin:
                 board.notes, board.display_order, board.status, board.completed_at, board.updated_at, board.id
             ))
             if stored and stored["annual_plan_element_id"] != board.annual_plan_element_id:
-                self._move_project_tasks(
+                return self._move_project_tasks(
                     board.id, stored["annual_plan_element_id"],
                     board.annual_plan_element_id)
+        return 0
 
     def _move_project_tasks(self, board_id: str, old_ape: Optional[str],
-                            new_ape: Optional[str]) -> None:
+                            new_ape: Optional[str]) -> int:
         """Give a moved project's tasks its new plan element.
 
         Purpose: Only tasks that had the project's old one. A task filed
@@ -93,9 +95,13 @@ class DBManagerProjectBoardsMixin:
         Spec:    docs/spec_2026-12-25_project_hierarchy_boards.md#M8.G
         Tests:   tests/test_project_lineage_moves.py::test_phb_m8g_tasks_follow_their_project
                  tests/test_project_lineage_moves.py::test_phb_m8g_all_or_nothing
+                 tests/test_project_lineage_moves.py::test_phb_m8g_week_filed_tasks_stay
+        Returns: How many stayed because they are filed under a Weekly Tactic.
+                 Saving such a task takes the plan element from its tactic, so
+                 moving one would last only until its next save.
         """
         if not old_ape or not new_ape:
-            return
+            return 0
         self.db.conn.execute("""
             UPDATE action_items
                SET annual_plan_element_id = :new_ape,
@@ -106,12 +112,20 @@ class DBManagerProjectBoardsMixin:
                    updated_at = :now
              WHERE annual_plan_element_id = :old_ape
                AND COALESCE(item_type, '') != 'week'
+               AND weekly_tactic_id IS NULL
                AND id IN (SELECT item_id FROM project_board_items
                            WHERE project_board_id = :board)
         """, {"new_ape": new_ape, "old_ape": old_ape, "board": board_id,
               "old_segment": self._segment_from_annual_plan(old_ape),
               "new_segment": self._segment_from_annual_plan(new_ape),
               "now": datetime.now().isoformat()})
+        return self.db.conn.execute("""
+            SELECT COUNT(*) AS n
+              FROM project_board_items pbi
+              JOIN action_items ai ON ai.id = pbi.item_id
+             WHERE pbi.project_board_id = ? AND ai.annual_plan_element_id = ?
+               AND COALESCE(ai.item_type, '') != 'week'
+        """, (board_id, old_ape)).fetchone()["n"]
 
     def get_project_delete_plan(self, board_id: str) -> Optional[Dict[str, Any]]:
         """What deleting a project would affect, or None if it is gone.
