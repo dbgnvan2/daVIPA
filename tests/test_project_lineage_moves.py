@@ -196,3 +196,25 @@ def test_phb_m8g_all_or_nothing(filed, monkeypatch):
     with pytest.raises(RuntimeError):
         w.dbm.update_project_board(board)
     assert _dump(w.conn) == before
+
+
+def test_phb_m8g_week_filed_tasks_stay(filed):
+    """A save re-files a task to its tactic's plan element, so moving one that
+    is under a tactic would be silently undone. It stays, and is counted."""
+    w = filed
+    task = w.dbm.get_action_item(w.item["done"])
+    task.weekly_tactic_id = w.item["week"]
+    task.start_date = "2026-12-22"
+    w.dbm.update_action_item(task)
+
+    board = w.dbm.get_project_board(w.project)
+    board.annual_plan_element_id = w.ape["Trip"]
+    assert w.dbm.update_project_board(board) == 1
+    assert w.dbm.update_project_board(board) == 0, "nothing moved this time"
+
+    for title in ("same", "done"):  # an ordinary edit afterwards changes neither
+        item = w.dbm.get_action_item(w.item[title])
+        item.title += "!"
+        w.dbm.update_action_item(item)
+    places = _places(w)
+    assert (places["same"], places["done"]) == ("Trip", "Fitness")

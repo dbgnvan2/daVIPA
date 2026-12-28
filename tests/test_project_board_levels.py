@@ -724,3 +724,24 @@ def test_phb_m8h_a_project_moved_out_of_view(screen, world, monkeypatch):
     assert "Saved 'Run'. The current filters" in screen.status_label.cget("text")
     _pick(screen.level_bar.category_filter, "Diet")
     assert "Run" in _shown(screen)
+
+
+def test_phb_m8g_the_notice_counts_tasks_left_behind(screen, world, monkeypatch):
+    def add(title, **fields):
+        item_id = world.dbm.create_action_item(ActionItem(
+            who="me", title=title, annual_plan_element_id=world.ape["Fitness"],
+            **fields))
+        world.dbm.link_action_item_to_project_board(world.project["Run"], item_id)
+        return item_id
+    week = add("Week", item_type="week", start_date="2026-12-21",
+               due_date="2026-12-27")
+    add("Planned", weekly_tactic_id=week, start_date="2026-12-22")
+
+    def wait(dialog):
+        _pick(dialog.lineage.category_combo, "Diet")
+        dialog.save()
+    monkeypatch.setattr(screen, "wait_window", wait)
+    _level(screen, "Projects")
+    screen.edit_project(world.project["Run"])
+    assert screen.status_label.cget("text") == (
+        "Saved 'Run'. Action items kept in their Weekly Tactic's Category: 1.")
