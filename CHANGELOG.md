@@ -7,6 +7,30 @@ conventions and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-28
+
+### Added
+
+- **A Category can move to another SubSegment** in the same Segment, from its
+  editor. Its projects, plan elements and action items go with it.
+- **SubSegment and Category dropdowns in the project editor.** Pick a
+  SubSegment to list only its Categories, or change just the Category. The
+  Annual Plan Element is filled in for you.
+
+### Changed
+
+- **Action items follow their project to a new Category.** Items filed
+  elsewhere stay, and so do items under a Weekly Tactic; the notice line says
+  how many of those stayed.
+
+### Fixed
+
+- **Setting a project on an action item could look like a hang.** The Yes/No
+  question could open behind the Set Project window. That window now closes first.
+- **Some small dialogs cut off their buttons,** the Delete confirmation among
+  them. Delete, Cannot Delete, Day Settings, Rename Group/Category and the
+  segment delete warning now size themselves to their contents.
+
 ## [0.3.12] - 2026-12-28
 
 ### Added
@@ -2081,7 +2105,8 @@ published release.
 - No auto-update. New versions are downloaded manually.
 - No bundled music. Point Settings at a folder of your own.
 
-[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.12...HEAD
+[Unreleased]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.13...HEAD
+[0.3.13]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/dbgnvan2/daVIPA/compare/v0.3.9...v0.3.10
